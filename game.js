@@ -1,6 +1,6 @@
 import { bounds, start, landmarks, heightAt, lakeLevel, caveGround, cavePath } from './world-data.js?v=4';
 import { drawMap, mapLandmark } from './field-map.js?v=3';
-import { setupSurvival } from './survival-game.js?v=2';
+import { setupSurvival } from './survival-game.js?v=3';
 import { survival, camp } from './survival.js';
 import { campAllows, campHeight } from './camp-ground.js';
 
@@ -33,6 +33,8 @@ let drag = null;
 let advanced = false;
 let region = 'Willow Basin';
 const waypoint = $('waypoint');
+const waypointName = waypoint.querySelector('strong');
+const waypointDetail = waypoint.querySelector('small');
 
 function updateProgress() {
   $('progress-count').textContent = `${found.size} / ${landmarks.length}`;
@@ -158,6 +160,7 @@ function populatePanel(){
 }
 
 function notify(type, title, copy) {
+  $('toast').classList.toggle('milestone', /complete|earned/.test(type.toLowerCase()));
   $('toast-type').textContent = type;
   $('toast-title').textContent = title;
   $('toast-copy').textContent = copy;
@@ -195,14 +198,32 @@ function updateHud() {
   $('horse-button').hidden = player.swimming || Boolean(player.cave) || (!player.mounted && !journey.canMount);
   const marked = landmarks.find(landmark => landmark.id === active) ?? journey.goal.target;
   journey.hud();
-  const position = marked && world.project(marked);
-  waypoint.hidden = !position || (player.swimming && depth > .07) || Boolean(player.cave);
-  if (position) {
-    waypoint.style.left = `${position.x}%`;
-    waypoint.style.top = `${position.y}%`;
-    waypoint.querySelector('strong').textContent = marked.name;
-    waypoint.querySelector('small').textContent = formatDistance(Math.hypot(marked.x - player.x, marked.z - player.z));
+  guideTo(marked, depth);
+}
+
+function guideTo(target, depth) {
+  waypoint.hidden = true;
+  if (!target || journey.busy || player.cave || (player.swimming && depth > .07)) return;
+  const dx = target.x - player.x, dz = target.z - player.z;
+  const distance = Math.hypot(dx, dz);
+  if (distance < 1.2 || journey.nearTarget(target)) return;
+
+  const position = world.project(target);
+  const angle = Math.atan2(-dx, -dz) - player.yaw;
+  const bearing = Math.atan2(Math.sin(angle), Math.cos(angle));
+  let direction = '';
+  if (!position || position.x < 12 || position.x > 88) {
+    direction = bearing >= 0 ? 'left' : 'right';
+  } else if (position.y < 12 || position.y > 78) {
+    direction = position.y < 12 ? 'up' : 'down';
   }
+  waypoint.dataset.direction = direction;
+  waypoint.style.left = direction ? '' : `${position.x}%`;
+  waypoint.style.top = direction ? '' : `${position.y}%`;
+  waypointName.textContent = target.name;
+  const hint = { left:'Turn left', right:'Turn right', up:'Look up', down:'Look down' }[direction];
+  waypointDetail.textContent = hint ? `${hint} · ${formatDistance(distance)}` : formatDistance(distance);
+  waypoint.hidden = false;
 }
 
 function setMounted(mounted) {
@@ -303,7 +324,7 @@ async function begin() {
   button.firstChild.textContent = 'Loading the valley ';
   $('load-error').hidden = true;
   try {
-    const { createWorld } = await import('./world.js?v=12');
+    const { createWorld } = await import('./world.js?v=13');
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     world = await createWorld($('scene'));
     playing = true;

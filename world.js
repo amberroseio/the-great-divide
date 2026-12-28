@@ -838,7 +838,7 @@ export async function createWorld(host) {
     camera.worldToLocal(target);
     if (target.z >= 0) return null;
     target.applyMatrix4(camera.projectionMatrix);
-    if (Math.abs(target.x) > .96 || Math.abs(target.y) > .94 || target.z > 1) return null;
+    if (target.z > 1) return null;
     return { x: (target.x + 1) * 50, y: (1 - target.y) * 50 };
   }
   return { canvas: renderer.domElement, render, project };

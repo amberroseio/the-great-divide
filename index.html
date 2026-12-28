@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#151916">
   <title>The Great Divide — Rocky Mountain survival</title>
-  <link rel="stylesheet" href="./style.css?v=3">
+  <link rel="stylesheet" href="./style.css?v=4">
   <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
 </head>
 <body>
@@ -30,24 +30,37 @@
       <p id="load-error" role="alert" hidden></p>
     </div>
     <aside class="survival-hud" id="survival-hud" hidden>
-      <button class="story-button" id="story-button"><strong id="story-title"></strong><span id="story-action"></span></button>
+      <button class="story-button" id="story-button" title="Open camp story">
+        <span class="story-top"><span id="story-title"></span><span id="story-progress"></span></span>
+        <strong id="story-action"></strong>
+      </button>
       <div class="energy"><label for="energy-bar">Energy</label><progress id="energy-bar" max="100" value="100"></progress><span id="energy-value">100%</span></div>
       <div class="lead-status" id="lead-status" hidden>Willow is following</div>
     </aside>
-    <button class="interact-button" id="interact-button" hidden><kbd>F</kbd> <span id="interact-label"></span></button>
+    <div class="action-dock" id="action-dock" hidden>
+      <button class="interact-button" id="interact-button" hidden>
+        <kbd>F</kbd><span id="interact-label"></span>
+      </button>
+      <p id="interact-detail" hidden></p>
+      <div class="starter-keys" id="starter-keys" hidden>
+        <span class="desktop-instruction"><kbd>W A S D</kbd> Walk <kbd>Mouse</kbd> Look</span>
+        <span class="touch-instruction">Use the arrows to walk. Drag to look.</span>
+      </div>
+    </div>
     <section class="work-task" id="work-task" aria-labelledby="work-title" hidden>
       <div class="work-heading"><h2 id="work-title"></h2><span id="work-count"></span></div>
       <p id="work-note"></p>
-      <div class="work-track" aria-hidden="true"><span id="work-zone"></span><i id="work-cursor"></i></div>
+      <p class="work-instruction"><span class="desktop-instruction">Press <kbd>F</kbd> when the marker is in the green zone.</span><span class="touch-instruction">Tap <strong>Time it</strong> when the marker is in the green zone.</span></p>
+      <div class="work-track" id="work-track" aria-hidden="true"><span id="work-zone"></span><i id="work-cursor"></i></div>
       <p id="work-feedback" role="status"></p>
-      <div class="work-actions"><button class="primary" id="work-hit">Mark <kbd>F</kbd></button><button class="text-button" id="work-cancel">Cancel</button></div>
+      <div class="work-actions"><button class="primary" id="work-hit"><kbd>F</kbd> Time it</button><button class="text-button" id="work-cancel">Cancel</button></div>
     </section>
     <div class="location-label"><i></i><div id="region-label">WILLOW BASIN</div><span id="elevation-label">1,842 M</span></div>
     <div id="compass" class="compass" hidden><div id="compass-label">N</div><div class="ticks"></div><span aria-hidden="true">▾</span></div>
     <div id="climb-status" class="activity-note" hidden>Climbing</div>
     <div id="swim-tip" class="activity-note" hidden><kbd>C</kbd> Dive <kbd>Space</kbd> Surface</div>
     <div class="aim" id="aim" aria-hidden="true" hidden></div>
-    <div class="waypoint" id="waypoint" hidden><span aria-hidden="true">◇</span><strong></strong><small></small></div>
+    <div class="waypoint" id="waypoint" hidden><span class="waypoint-marker" aria-hidden="true"></span><div class="waypoint-label"><strong></strong><small></small></div></div>
     <div class="toast" id="toast" role="status" hidden><div id="toast-type"></div><strong id="toast-title"></strong><p id="toast-copy"></p></div>
     <button class="mini" id="mini-button" aria-label="Open field map">
       <span class="mini-heading">FIELD MAP <span aria-hidden="true">↗</span></span>
@@ -74,6 +87,6 @@
     <div class="panel-header"><div><div id="panel-kicker" class="eyebrow"></div><h2 id="panel-title"></h2></div><button id="close-panel" class="close" aria-label="Close panel">×</button></div>
     <div id="panel-body"></div>
   </dialog>
-  <script type="module" src="./game.js?v=12"></script>
+  <script type="module" src="./game.js?v=13"></script>
 </body>
 </html>

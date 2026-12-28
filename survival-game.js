@@ -39,6 +39,7 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
   let lastPrompt;
   let lastMilk=-60;
   let workshopResult='';
+  const touchInput=matchMedia('(pointer: coarse)');
 
   function stopTask() {
     task=undefined;
@@ -53,6 +54,7 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
     const centers=[.43,.68,.54,.36];
     task.center=centers[task.hit%centers.length];
     task.radius=Math.min(.235,(reduced.matches?.149:.113)+task.misses*.027);
+    $('work-track').classList.toggle('in-zone', Math.abs(task.position-task.center)<=task.radius);
     $('work-cursor').style.left=`${task.position*100}%`;
     $('work-zone').style.left=`${(task.center-task.radius)*100}%`;
     $('work-zone').style.width=`${task.radius*200}%`;
@@ -64,8 +66,8 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
     task={name, note, beats, done, hit:0, misses:0, elapsed:0};
     $('work-title').textContent=name;
     $('work-note').textContent=note;
-    $('work-count').textContent=`0 / ${beats}`;
-    $('work-feedback').textContent='Press F when the marker crosses the highlighted band.';
+    $('work-count').textContent=`0 of ${beats} hits`;
+    $('work-feedback').textContent='Watch the marker move, then time your first hit.';
     $('work-task').hidden=false;
     updateTask();
   }
@@ -73,7 +75,7 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
     if (!task) return;
     if (Math.abs(task.position-task.center)>task.radius) {
       task.misses++;
-      $('work-feedback').textContent='Missed the band. Try the next pass.';
+      $('work-feedback').textContent='Missed. Wait for the marker to return to the green zone.';
       updateTask();
       return;
     }
@@ -85,8 +87,8 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
       return;
     }
     task.elapsed=0;
-    $('work-count').textContent=`${task.hit} / ${task.beats}`;
-    $('work-feedback').textContent='Good. Wait for the next band.';
+    $('work-count').textContent=`${task.hit} of ${task.beats} hits`;
+    $('work-feedback').textContent='Good hit. Time the next one.';
     updateTask();
   }
 
@@ -253,7 +255,8 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
         offer(animals.moose,label,()=>mooseAction(time),player.mounted?7:animals.moose.reach);
       }
     }
-    points.sort((a,b)=>a.d-b.d);
+    const target=goal.target?.id;
+    points.sort((a,b)=>Number(b.point.id===target)-Number(a.point.id===target) || a.d-b.d);
     return points[0];
   }
   function tryMount() {
@@ -308,22 +311,55 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
     interaction=task?null:available(time);
   }
 
+  function promptDetail({ point }) {
+    if (point.id==='hammer') return 'Recover the hammer and unlock the workbench.';
+    if (point.id==='bench') return 'Craft tools and mark building sites.';
+    const resource=resourceKinds[point.kind];
+    if (resource) {
+      if (resource.tool && !count(resource.tool)) return `Requires a ${supplies[resource.tool].name.toLowerCase()}. Craft one at the workbench.`;
+      if (point.kind==='clay' && player.diveDepth<.55) return touchInput.matches ? 'Use Dive to reach the clay.' : 'Hold C to dive to the clay.';
+      return '';
+    }
+    const step=recipeById[point.id] && nextBuildStep(recipeById[point.id]);
+    if (step) {
+      const facts=canAfford(step.costs)?step.note:`Still needed: ${shortfall(step.costs)}.`;
+      return `Stage ${survival.plans[point.id]+1} of ${recipeById[point.id].steps.length} · ${facts}`;
+    }
+    if (point.kind==='horse' && survival.horseTrust<2) {
+      return count('forage') ? `Juniper’s trust · ${survival.horseTrust} of 2 offerings` : 'Gather sweet willow to earn Juniper’s trust.';
+    }
+    if (point.kind==='horse' && !survival.tacked && !count('saddle')) return 'Craft a saddle at the workbench first.';
+    if (point.kind==='moose' && survival.mooseTrust<2) {
+      return count('forage') ? `Willow’s trust · ${survival.mooseTrust} of 2 offerings` : 'Gather sweet willow to earn her trust.';
+    }
+    if (point.kind==='moose' && !player.mounted && !count('pail')) return 'Craft a wooden pail at the workbench first.';
+    return '';
+  }
+
   function hud() {
     $('energy-bar').value=Math.round(survival.energy);
     $('energy-value').textContent=`${Math.round(survival.energy)}%`;
     const title=goal.title, action=goal.action;
-    const text=goal.target?`${action} · ${Math.round(distance(player,goal.target))} m`:action;
-    const message=title+text;
+    const distanceToGoal=goal.target ? Math.round(distance(player,goal.target)) : null;
+    const status=distanceToGoal === null ? '' : `${distanceToGoal} m`;
+    const message=title+action+status;
     if(lastGoal!==message) {
       $('story-title').textContent=title;
-      $('story-action').textContent=text;
+      $('story-action').textContent=action;
+      $('story-progress').textContent=status;
       lastGoal=message;
     }
     const label=interaction?.label || '';
-    if(lastPrompt!==label) {
+    const detail=interaction ? promptDetail(interaction) : '';
+    if(lastPrompt!==label+detail) {
       $('interact-label').textContent=label;
-      lastPrompt=label;
+      $('interact-detail').textContent=detail;
+      lastPrompt=label+detail;
     }
+    const starter=!task && !interaction && !count('hammer');
+    $('action-dock').hidden=!interaction && !starter;
+    $('starter-keys').hidden=!starter;
+    $('interact-detail').hidden=!detail;
     $('interact-button').hidden=!interaction;
     $('lead-status').hidden=!player.leading;
   }
@@ -431,6 +467,7 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
     update,hud,populate,tryMount, pulse, stopTask,
     get goal(){return goal;},
     get busy(){return Boolean(task);},
+    nearTarget(target){return interaction?.point.id===target.id;},
     get canMount(){return survival.tacked && distance(player,animals.horse)<5;},
     interact(){interaction?.run();}
   };
