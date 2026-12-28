@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#151916">
+  <title>The Great Divide — Rocky Mountain survival</title>
+  <link rel="stylesheet" href="./style.css?v=3">
+  <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wordmark"><span class="brandmark" aria-hidden="true"></span><span>THE GREAT DIVIDE<small>ROCKY MOUNTAIN COUNTRY</small></span></div>
+    <nav aria-label="Game panels">
+      <button class="nav-button" id="map-button"><span aria-hidden="true">◇</span> Map <kbd>M</kbd></button>
+      <button class="nav-button" id="journal-button"><span aria-hidden="true">▤</span> Journal <kbd>J</kbd></button>
+      <button class="nav-button" id="inventory-button">Pack <kbd>I</kbd></button>
+    </nav>
+    <div class="progress" aria-label="Landmarks found"><span class="progress-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span id="progress-count">0 / 4</span></div>
+  </header>
+  <main id="stage" aria-label="The Great Divide game">
+    <div id="scene"></div>
+    <div class="splash" id="splash"></div>
+    <div class="frame" aria-hidden="true"></div>
+    <div class="intro" id="intro">
+      <div class="eyebrow"><i></i> WYOMING · ALBERTA</div>
+      <h1>The Great<br><em>Divide</em></h1>
+      <p>A storm scattered the survey camp. Recover its tools, learn the valley, and build a home before winter.</p>
+      <div class="intro-actions"><button class="primary" id="start-button">Enter the valley <span aria-hidden="true">↗</span></button></div>
+      <p id="load-error" role="alert" hidden></p>
+    </div>
+    <aside class="survival-hud" id="survival-hud" hidden>
+      <button class="story-button" id="story-button"><strong id="story-title"></strong><span id="story-action"></span></button>
+      <div class="energy"><label for="energy-bar">Energy</label><progress id="energy-bar" max="100" value="100"></progress><span id="energy-value">100%</span></div>
+      <div class="lead-status" id="lead-status" hidden>Willow is following</div>
+    </aside>
+    <button class="interact-button" id="interact-button" hidden><kbd>F</kbd> <span id="interact-label"></span></button>
+    <section class="work-task" id="work-task" aria-labelledby="work-title" hidden>
+      <div class="work-heading"><h2 id="work-title"></h2><span id="work-count"></span></div>
+      <p id="work-note"></p>
+      <div class="work-track" aria-hidden="true"><span id="work-zone"></span><i id="work-cursor"></i></div>
+      <p id="work-feedback" role="status"></p>
+      <div class="work-actions"><button class="primary" id="work-hit">Mark <kbd>F</kbd></button><button class="text-button" id="work-cancel">Cancel</button></div>
+    </section>
+    <div class="location-label"><i></i><div id="region-label">WILLOW BASIN</div><span id="elevation-label">1,842 M</span></div>
+    <div id="compass" class="compass" hidden><div id="compass-label">N</div><div class="ticks"></div><span aria-hidden="true">▾</span></div>
+    <div id="climb-status" class="activity-note" hidden>Climbing</div>
+    <div id="swim-tip" class="activity-note" hidden><kbd>C</kbd> Dive <kbd>Space</kbd> Surface</div>
+    <div class="aim" id="aim" aria-hidden="true" hidden></div>
+    <div class="waypoint" id="waypoint" hidden><span aria-hidden="true">◇</span><strong></strong><small></small></div>
+    <div class="toast" id="toast" role="status" hidden><div id="toast-type"></div><strong id="toast-title"></strong><p id="toast-copy"></p></div>
+    <button class="mini" id="mini-button" aria-label="Open field map">
+      <span class="mini-heading">FIELD MAP <span aria-hidden="true">↗</span></span>
+      <canvas id="mini-map" width="440" height="252" aria-hidden="true"></canvas>
+      <span class="mini-caption"><span>WILLOW BASIN</span><span>N ↑</span></span>
+    </button>
+    <div class="touch-controls" id="touch-controls" hidden>
+      <div id="touch-swim" hidden><button data-move="KeyC" aria-label="Dive">Dive</button><button data-move="Space" aria-label="Surface">Up</button></div>
+      <button data-move="KeyW" aria-label="Move forward">↑</button>
+      <div><button data-move="KeyA" aria-label="Move left">←</button><button data-move="KeyS" aria-label="Move back">↓</button><button data-move="KeyD" aria-label="Move right">→</button></div>
+    </div>
+  </main>
+  <footer class="footer">
+    <div class="control-strip" aria-label="Controls">
+      <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Walk</span>
+      <span><kbd>Shift</kbd> Run</span>
+      <span><kbd>F</kbd> Work</span>
+      <span><kbd>Mouse</kbd> Look</span>
+    </div>
+    <div class="touch-tip">Drag to look · Use arrows to walk</div>
+    <div class="footer-actions"><button class="text-button" id="horse-button" aria-pressed="false" hidden><kbd>E</kbd> <span id="horse-button-label">Mount horse</span></button><button class="text-button" id="help-button">Controls <span aria-hidden="true">↗</span></button></div>
+  </footer>
+  <dialog id="panel" aria-labelledby="panel-title">
+    <div class="panel-header"><div><div id="panel-kicker" class="eyebrow"></div><h2 id="panel-title"></h2></div><button id="close-panel" class="close" aria-label="Close panel">×</button></div>
+    <div id="panel-body"></div>
+  </dialog>
+  <script type="module" src="./game.js?v=12"></script>
+</body>
+</html>

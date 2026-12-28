@@ -1,0 +1,437 @@
+import {
+  add, camp, canAfford, chapters, count, finishBuildStep, loadSurvival, makeRecipe,
+  nextBuildStep, recipeBlock, recipes, recipeById, resourceKinds, resources, saveSurvival,
+  storyGoal, supplies, survival
+} from './survival.js';
+import { dwellings, onFloor } from './camp-ground.js';
+import { heightAt } from './world-data.js?v=4';
+
+const $ = id => document.getElementById(id);
+const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
+const sites = [camp.fire,camp.shelter,camp.oven,camp.hut,camp.cabin];
+const recipePanels = { bench:'Workbench', oven:'Clay oven' };
+
+function element(tag, text, className) {
+  const el=document.createElement(tag);
+  if (text) el.textContent=text;
+  if (className) el.className=className;
+  return el;
+}
+function costText(costs) {
+  return Object.entries(costs).map(([id,amount])=>`${supplies[id].name} ${Math.min(count(id),amount)}/${amount}`).join(' · ');
+}
+function shortfall(costs) {
+  return Object.entries(costs).filter(([id,amount])=>count(id)<amount)
+    .map(([id,amount])=>`${amount-count(id)} ${supplies[id].name.toLowerCase()}`).join(', ');
+}
+
+export function setupSurvival({ player, keys, notify, showPanel, closePanel, refreshPanel, onMounted, reduced }) {
+  loadSurvival();
+  const animals = {
+    horse:{ ...camp.horse, yaw:-.72 },
+    moose:{ ...camp.moose, yaw:.45, moving:false }
+  };
+  player.animals=animals;
+  let task;
+  let interaction;
+  let goal=storyGoal(player,animals);
+  let lastGoal;
+  let lastPrompt;
+  let lastMilk=-60;
+  let workshopResult='';
+
+  function stopTask() {
+    task=undefined;
+    $('work-task').hidden=true;
+    keys.clear();
+  }
+  function updateTask() {
+    if (!task) return;
+    const period = reduced.matches ? 2.85 : 1.90;
+    const travel=(task.elapsed/period+.07)%1;
+    task.position=travel<.5 ? travel*2 : (1-travel)*2;
+    const centers=[.43,.68,.54,.36];
+    task.center=centers[task.hit%centers.length];
+    task.radius=Math.min(.235,(reduced.matches?.149:.113)+task.misses*.027);
+    $('work-cursor').style.left=`${task.position*100}%`;
+    $('work-zone').style.left=`${(task.center-task.radius)*100}%`;
+    $('work-zone').style.width=`${task.radius*200}%`;
+  }
+  function beginTask(name, note, beats, done) {
+    if (task) return;
+    keys.clear();
+    document.exitPointerLock?.();
+    task={name, note, beats, done, hit:0, misses:0, elapsed:0};
+    $('work-title').textContent=name;
+    $('work-note').textContent=note;
+    $('work-count').textContent=`0 / ${beats}`;
+    $('work-feedback').textContent='Press F when the marker crosses the highlighted band.';
+    $('work-task').hidden=false;
+    updateTask();
+  }
+  function pulse() {
+    if (!task) return;
+    if (Math.abs(task.position-task.center)>task.radius) {
+      task.misses++;
+      $('work-feedback').textContent='Missed the band. Try the next pass.';
+      updateTask();
+      return;
+    }
+    task.hit++;
+    if (task.hit >= task.beats) {
+      const done = task.done;
+      stopTask();
+      done();
+      return;
+    }
+    task.elapsed=0;
+    $('work-count').textContent=`${task.hit} / ${task.beats}`;
+    $('work-feedback').textContent='Good. Wait for the next band.';
+    updateTask();
+  }
+
+  function forage(node) {
+    const kind=resourceKinds[node.kind];
+    if (kind.tool && !count(kind.tool)) {
+      notify('Tool needed',kind.name,`Make a ${supplies[kind.tool].name.toLowerCase()} at the workbench.`);
+      return;
+    }
+    if (node.kind==='clay' && (!player.swimming || player.diveDepth < .55)) {
+      notify('Lakebed clay','Dive to the deposit','Hold C to dive, then press F above the clay. Hold Space to surface.');
+      return;
+    }
+    beginTask(kind.action,kind.skill,2,()=>{
+      const extra=node.kind==='wood' && count('hatchet') ? 2 : 0;
+      add(node.kind,kind.quantity+extra);
+      if (node.kind==='leather') survival.salvaged=true;
+      saveSurvival();
+      notify('Packed',`+${kind.quantity+extra} ${supplies[node.kind].name.toLowerCase()}`,
+        node.kind==='clay' ? 'The fine clay can be shaped at camp.' : 'Added to your pack.');
+    });
+  }
+  function workOn(site) {
+    const recipe=recipeById[site.id];
+    const step=nextBuildStep(recipe);
+    if (!step) return;
+    if (!canAfford(step.costs)) {
+      notify('Materials needed',step.name,`Still needed: ${shortfall(step.costs)}.`);
+      return;
+    }
+    const phase=survival.plans[site.id]+1;
+    beginTask(step.name,step.note,site.id==='cabin'?3:2,()=>{
+      if (!finishBuildStep(recipe,step)) return;
+      const complete=survival.built[site.id];
+      const next=nextBuildStep(recipe);
+      notify(complete?'Build complete':`Stage ${phase} of ${recipe.steps.length} complete`,
+        complete?recipe.name:step.name,
+        complete ? (site.id==='cabin' ? 'Step inside and rest in your new home.' : 'Your work at camp has paid off.')
+          : `Next: ${next.name}.`);
+    });
+  }
+  function rest(site) {
+    if (player.mounted) {
+      notify('Rest','Dismount to rest','Press E to get down from Juniper.');
+      return;
+    }
+    const firstShelter = site.id==='refuge' && !survival.sheltered;
+    if (firstShelter) survival.sheltered = true;
+    if (site.id==='cabin') {
+      const cabin=dwellings.find(plot=>plot.id==='cabin');
+      if (!onFloor(cabin,player.x,player.z)) {
+        notify('Home for winter','Step inside the cabin','Use the door on the south side.');
+        return;
+      }
+      survival.occupied=true;
+    }
+    survival.energy=Math.min(100,survival.energy+ (site.id==='refuge'?30:100));
+    saveSurvival();
+    notify(site.id==='cabin'?'Story complete':firstShelter?'Chapter complete':'Rested',site.name,
+      site.id==='cabin'?'You turned a weathered survey camp into a home for winter.':'Your energy has recovered.');
+  }
+  function tame(animal) {
+    const isHorse=animal.kind==='horse';
+    const trust=isHorse?'horseTrust':'mooseTrust';
+    if (player.mounted) {
+      notify('Approach on foot',animal.name,'Dismount and approach slowly to offer willow.');
+      return;
+    }
+    if (!count('forage')) {
+      notify('Bring an offering',animal.name,'Gather sweet willow shoots from the valley.');
+      return;
+    }
+    beginTask(`Offer willow to ${animal.name}`,'Keep your hands steady and let the animal come to you.',2,()=>{
+      if (!count('forage')||survival[trust]>=2) return;
+      add('forage',-1);
+      survival[trust]++;
+      saveSurvival();
+      notify(survival[trust]===2?'Trust earned':'A little closer',animal.name,
+        survival[trust]===2?(isHorse?'Juniper will let you fit a saddle.':'Willow is comfortable with you nearby.')
+          :'One more calm offering will earn their trust.');
+    });
+  }
+  function horseAction() {
+    if (survival.horseTrust<2) return tame(animals.horse);
+    if (!count('saddle')) {
+      notify('Juniper trusts you','Craft a saddle','Salvage leather at the abandoned tack and use the workbench.');
+      return;
+    }
+    if (!survival.tacked) {
+      beginTask('Fit Juniper’s saddle','Set the saddle on the blanket and tighten the girth.',2,()=>{
+        survival.tacked=true;
+        saveSurvival();
+        notify('Ready to ride','Juniper is saddled','Press E nearby or use the Mount button.');
+      });
+      return;
+    }
+    tryMount();
+  }
+  function startLead() {
+    if (player.leading) {
+      player.leading=false;
+      notify('Companion','Willow is waiting','Approach from horseback to ask her to follow again.');
+    } else {
+      player.leading=true;
+      notify('Companion','Willow is following','Ride at an easy pace. Bring her to the campfire.');
+    }
+  }
+  function mooseAction(time) {
+    if (survival.mooseTrust<2) return tame(animals.moose);
+    if (player.mounted) return startLead();
+    if (!count('pail')) {
+      notify('Pail needed','Collect Willow’s milk','Craft a wooden pail at the workbench.');
+      return;
+    }
+    if (time-lastMilk<25) {
+      notify('Resting','Give Willow time','Try again after she’s had a little time to rest.');
+      return;
+    }
+    beginTask('Collect moose milk','Set the pail down and work gently.',2,()=>{
+      add('milk');
+      lastMilk=time;
+      survival.milked=true;
+      saveSurvival();
+      notify('Packed','Moose milk','Drink it from your pack to restore energy, or ride back with Willow following.');
+    });
+  }
+
+  function available(time) {
+    const points=[];
+    function offer(point, label, run, range=point.reach) {
+      const d=distance(player,point);
+      if(d<=range) points.push({point,label,run,d});
+    }
+    if(player.cave) return null;
+    if(player.swimming) {
+      resources.filter(p=>p.kind==='clay').forEach(point=>offer(point,'Dig lake clay',()=>forage(point)));
+    } else {
+      if(!player.mounted) {
+        if(!count('hammer')) offer(camp.hammer,'Search survey pack',()=>{
+          add('hammer'); add('iron');
+          saveSurvival();
+          notify('Chapter complete','Survey hammer found','You also recovered an iron wedge. The workbench is yours to use.');
+        });
+        if(count('hammer')) offer(camp.bench,'Use workbench',()=>showPanel('bench'));
+        offer(camp.cave,'Rest at the rock refuge',()=>rest(camp.cave));
+        sites.forEach(site=>{
+          const recipe=recipeById[site.id];
+          const step=nextBuildStep(recipe);
+          if(step) offer(site,step.name,()=>workOn(site));
+          else if(survival.built[site.id]) {
+            if(site.id==='oven') offer(site,'Use clay oven',()=>showPanel('oven'));
+            else offer(site,`Rest at ${site.name.toLowerCase()}`,()=>rest(site));
+          }
+        });
+        resources.forEach(node=>{
+          if(node.kind!=='clay' && !(node.kind==='leather' && survival.salvaged)) offer(node,resourceKinds[node.kind].action,()=>forage(node));
+        });
+        const label=survival.horseTrust<2 ? 'Offer willow to Juniper' : !survival.tacked ? 'Fit Juniper’s saddle' : 'Mount Juniper';
+        offer(animals.horse,label,horseAction);
+      }
+      if(!player.mounted || survival.mooseTrust===2) {
+        const label=survival.mooseTrust<2 ? 'Offer willow to Willow'
+          : player.mounted ? (player.leading?'Ask Willow to wait':'Lead Willow') : 'Collect moose milk';
+        offer(animals.moose,label,()=>mooseAction(time),player.mounted?7:animals.moose.reach);
+      }
+    }
+    points.sort((a,b)=>a.d-b.d);
+    return points[0];
+  }
+  function tryMount() {
+    if(player.mounted) {
+      const dx=Math.cos(player.yaw)*1.6,dz=-Math.sin(player.yaw)*1.6;
+      Object.assign(animals.horse,{x:player.x+dx,z:player.z+dz,yaw:player.yaw+Math.PI});
+      player.leading=false;
+      onMounted(false);
+      return;
+    }
+    if(player.swimming || player.cave || !survival.tacked || distance(player,animals.horse)>5) {
+      notify('Horseback travel','Approach Juniper','Build a saddle, earn Juniper’s trust, and fit the saddle before mounting nearby.');
+      return;
+    }
+    if(!survival.rode) {
+      survival.rode=true;
+      saveSurvival();
+      notify('Chapter complete','In the saddle','Juniper is ready to ride. Head to Willow Crossing when you’re ready.');
+    }
+    onMounted(true);
+  }
+
+  function update(dt,time,moving) {
+    if(task) {
+      task.elapsed+=dt;
+      updateTask();
+    }
+    const hard=moving && (player.galloping || player.climbing || keys.has('ShiftLeft') || keys.has('ShiftRight'));
+    const use=player.swimming?-.34:hard?-.95:.76;
+    survival.energy=Math.min(100,Math.max(0,survival.energy+use*dt));
+    if(player.mounted) Object.assign(animals.horse,{x:player.x,z:player.z,yaw:player.yaw+Math.PI});
+    if(!player.mounted) player.leading=false;
+    const moose=animals.moose;
+    moose.moving=false;
+    if(player.leading) {
+      const dx=player.x-moose.x,dz=player.z-moose.z;
+      const separation=Math.hypot(dx,dz);
+      if(separation>4.0) {
+        const stride=Math.min(separation-3.8,dt*6.7);
+        const nx=moose.x+dx/separation*stride,nz=moose.z+dz/separation*stride;
+        if(heightAt(nx,nz)>-.42) {
+          moose.x=nx; moose.z=nz; moose.yaw=Math.atan2(dx,dz); moose.moving=true;
+        }
+      }
+      if(!survival.broughtMoose && survival.milked && distance(player,camp.fire)<7 && distance(moose,camp.fire)<10) {
+        survival.broughtMoose=true;
+        saveSurvival();
+        notify('Chapter complete','Willow at camp','You brought Willow back safely. The lake clay is your next step.');
+      }
+    }
+    goal=storyGoal(player,animals);
+    interaction=task?null:available(time);
+  }
+
+  function hud() {
+    $('energy-bar').value=Math.round(survival.energy);
+    $('energy-value').textContent=`${Math.round(survival.energy)}%`;
+    const title=goal.title, action=goal.action;
+    const text=goal.target?`${action} · ${Math.round(distance(player,goal.target))} m`:action;
+    const message=title+text;
+    if(lastGoal!==message) {
+      $('story-title').textContent=title;
+      $('story-action').textContent=text;
+      lastGoal=message;
+    }
+    const label=interaction?.label || '';
+    if(lastPrompt!==label) {
+      $('interact-label').textContent=label;
+      lastPrompt=label;
+    }
+    $('interact-button').hidden=!interaction;
+    $('lead-status').hidden=!player.leading;
+  }
+
+  function addItems(body) {
+    const list=element('div',null,'pack-grid');
+    for(const [id,item] of Object.entries(supplies)) {
+      const amount=count(id);
+      if(!amount) continue;
+      const card=element('article',null,'pack-item');
+      const mark=element('span',item.mark,'item-mark');
+      mark.setAttribute('aria-hidden','true');
+      const data=element('div');
+      data.append(element('strong',`${item.name} ×${amount}`));
+      if(item.note) data.append(element('small',item.note));
+      card.append(mark,data);
+      if(item.food) {
+        const eat=element('button',`Use · +${item.food}`,'landmark');
+        eat.addEventListener('click',()=>{
+          if(!count(id) || survival.energy>=100) return;
+          add(id,-1);
+          survival.energy=Math.min(100,survival.energy+item.food);
+          saveSurvival();
+          refreshPanel();
+        });
+        eat.disabled=survival.energy>=100;
+        data.append(eat);
+      }
+      list.append(card);
+    }
+    if(!list.childElementCount) list.append(element('p','Your pack is empty. Check the survey pack near the trail.','panel-note'));
+    body.append(element('p',`Energy ${Math.round(survival.energy)}%. Rest at camp or use food to recover.`,'panel-note'),list);
+  }
+
+  function addStory(body) {
+    const entries=element('ol', null, 'story-list');
+    const current=chapters.find(chapter=>!chapter.complete())?.id;
+    chapters.forEach(chapter=>{
+      const complete=chapter.complete();
+      const item=element('li',null,complete?'story-done':chapter.id===current?'story-current':'');
+      const name=element('strong',chapter.title);
+      const label=element('small',complete?'Complete':chapter.id===current?'In progress':'Ahead');
+      item.append(name,label);
+      if(complete||chapter.id===current) item.append(element('p',chapter.note));
+      const recipe=recipeById[chapter.id];
+      if(recipe?.steps && survival.plans[recipe.id]!==undefined) {
+        const step=nextBuildStep(recipe);
+        item.append(element('p',step?`${survival.plans[recipe.id]}/${recipe.steps.length} stages complete · ${step.name}`:`${recipe.steps.length}/${recipe.steps.length} stages complete`));
+      }
+      entries.append(item);
+    });
+    body.append(entries);
+  }
+
+  function listRecipes(body,station) {
+    body.append(element('p',station==='bench'?'Craft tools here. Mark a build site, then finish its stages at the plot.':'Burn wood to roast roots or fire clay bricks.','panel-note'));
+    if (workshopResult) {
+      const result=element('p',workshopResult,'workshop-result');
+      result.setAttribute('role','status');
+      body.append(result);
+      workshopResult='';
+    }
+    const list=element('div',null,'recipe-grid');
+    recipes.filter(recipe=>recipe.station===station).forEach(recipe=>{
+      const card=element('article',null,'recipe-card');
+      const block=recipeBlock(recipe);
+      const phase=survival.plans[recipe.id];
+      card.append(element('strong',recipe.name),element('p',recipe.note));
+      if(recipe.steps) {
+        const progress=phase===undefined?'':` · ${phase} complete`;
+        card.append(element('div',`${recipe.steps.length} stages${progress}`,'recipe-cost'));
+        if(phase!==undefined && nextBuildStep(recipe)) card.append(element('small',`Next: ${nextBuildStep(recipe).name}`));
+      } else {
+        card.append(element('div',costText(recipe.costs),'recipe-cost'));
+      }
+      const button=element('button',block || (recipe.steps?'Mark build site':station==='oven'?'Fire oven':'Craft'),'landmark');
+      button.disabled=Boolean(block);
+      button.addEventListener('click',()=>{
+        const point=station==='bench'?camp.bench:camp.oven;
+        if(distance(player,point)>point.reach || !makeRecipe(recipe)) return;
+        if(recipe.steps) {
+          closePanel();
+          notify('Plan marked',recipe.name,`Go to the plot to begin: ${nextBuildStep(recipe).name.toLowerCase()}.`);
+        } else {
+          workshopResult=`${recipe.name} added to your pack${recipe.quantity ? ' ×'+recipe.quantity : ''}.`;
+          refreshPanel();
+        }
+      });
+      card.append(button);
+      list.append(card);
+    });
+    body.append(list);
+  }
+  function populate(name,body) {
+    body.replaceChildren();
+    if(name==='inventory') addItems(body);
+    if(name==='story') addStory(body);
+    if(name in recipePanels) listRecipes(body,name);
+  }
+
+  $('work-hit').addEventListener('click',pulse);
+  $('work-cancel').addEventListener('click',stopTask);
+  $('interact-button').addEventListener('click',()=>interaction?.run());
+  return {
+    update,hud,populate,tryMount, pulse, stopTask,
+    get goal(){return goal;},
+    get busy(){return Boolean(task);},
+    get canMount(){return survival.tacked && distance(player,animals.horse)<5;},
+    interact(){interaction?.run();}
+  };
+}

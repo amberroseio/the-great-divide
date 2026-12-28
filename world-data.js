@@ -1,0 +1,138 @@
+export const bounds = { left: -430, right: 430, north: -545, south: 270 };
+export const mapBounds = { left: -215, right: 215, north: -206, south: 166 };
+export const start = { x: -7, z: 142 };
+export const landmarks = [
+  { id: 'moose', name: 'Moose Crossing', x: -55, z: 95, image: 'moose.jpg', note: 'The reeds open onto a shallow crossing. Look along the waterline for moose.' },
+  { id: 'meadow', name: 'Paintbrush Meadow', x: -108, z: 5, image: 'meadow.jpg', note: 'Blue lupine and yellow balsamroot grow in the open grass west of the lake.' },
+  { id: 'basin', name: 'Glacier Inlet', x: -31, z: -130, image: 'basin.jpg', note: 'Meltwater from the high snowfields feeds this turquoise end of the basin.' },
+  { id: 'larch', name: 'Larch Point', x: 51, z: -48, image: 'larch.jpg', note: 'A stand of golden larches marks the quiet path out to the point.' }
+];
+
+export const trail = [
+  [-4, 170], [-7, 142], [-19, 118], [-55, 95], [-84, 77], [-99, 44],
+  [-108, 5], [-104, -34], [-91, -78], [-73, -109], [-31, -130],
+  [14, -137], [63, -123], [81, -95], [80, -66], [51, -48]
+];
+
+const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+const hash = (x, y) => {
+  let n = Math.imul(x, 374761393) + Math.imul(y, 668265263);
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+};
+export function noise(x, z) {
+  const ix = Math.floor(x), iz = Math.floor(z);
+  const px = x - ix, pz = z - iz;
+  const a = px * px * (3 - 2 * px), b = pz * pz * (3 - 2 * pz);
+  const p = hash(ix, iz) * (1 - a) + hash(ix + 1, iz) * a;
+  const q = hash(ix, iz + 1) * (1 - a) + hash(ix + 1, iz + 1) * a;
+  return p * (1 - b) + q * b;
+}
+
+function mountain(x, z, cx, cz, w, d, peak) {
+  const a = (x - cx + (z - cz) * .21) / w;
+  const b = (z - cz) / d;
+  const angle = Math.atan2(b, a);
+  const ridges = 1 + .15 * Math.cos(angle * 3 + cx) + .10 * Math.sin(angle * 6 + cz)
+    + .055 * Math.sin(angle * 11 + cx * .4);
+  const distance = Math.hypot(a, b);
+  return peak * Math.max(0, 1 - distance * ridges) ** (peak > 160 ? 1.41 : 1.25);
+}
+
+const peaks = [
+  [-398, -363, 154, 192, 143], [-332, -416, 180, 190, 165],
+  [-270, -396, 140, 193, 177], [-224, -387, 126, 181, 150],
+  [-175, -381, 153, 192, 191], [-130, -407, 127, 194, 142],
+  [-86, -373, 138, 194, 183], [-52, -416, 121, 168, 189],
+  [-8, -385, 151, 205, 259], [20, -369, 94, 134, 186],
+  [53, -397, 154, 195, 222], [92, -424, 107, 171, 173],
+  [128, -389, 143, 199, 204], [161, -414, 101, 174, 208],
+  [201, -393, 137, 180, 182], [262, -371, 156, 183, 151],
+  [309, -396, 161, 192, 162], [377, -337, 164, 189, 175],
+  [-288, -122, 167, 179, 99], [317, -105, 194, 170, 110],
+  [-375, 92, 173, 180, 82], [371, 130, 184, 185, 95]
+];
+
+export function heightAt(x, z) {
+  const lakeCenter = 7 + 12 * Math.sin(z * .025);
+  const q = Math.hypot((x - lakeCenter) / 72, (z + 5) / 113) + (noise(x * .05, z * .05) - .5) * .13;
+  const ripples = (noise(x * .045, z * .045) - .5) * 1.65;
+  const shelf = clamp((.84 - q) / .69, 0, 1);
+  const basin = shelf * shelf * (3 - 2 * shelf);
+  const channel = 30 + noise(x * .033, z * .021) * 3.8 + noise(x * .11, z * .068) * 1.25;
+  const valley = Math.min(18, Math.max(-5.5, (q - 1) * 16)) + ripples - basin * channel;
+  const rolls = Math.max(0, Math.min(1, (q - 1.11) * 1.55)) *
+    (3 + 11 * noise(x * .011, z * .011) + 3 * noise(x * .03, z * .03));
+  const peninsula = 11 * Math.exp(-(((x - 65) / 30) ** 2 + ((z + 49) / 16) ** 2));
+  let ridge = 0;
+  for (const peak of peaks) ridge = Math.max(ridge, mountain(x, z, ...peak));
+  const crags = noise(x * .053 - z * .028, z * .036);
+  const gullies = 1 - Math.abs(noise(x * .124 + z * .038, z * .053) * 2 - 1);
+  const exposure = clamp((ridge - 32) / 67, 0, 1);
+  const rockFaces = exposure * (
+    (crags - .50) * 24 +
+    (gullies * gullies - .44) * 15 +
+    (noise(x * .313 - z * .076, z * .24) - .50) * 5.6
+  );
+  return valley + rolls + peninsula + ridge * .88 + rockFaces;
+}
+
+export function trailDistance(x, z) {
+  let nearest = Infinity;
+  for (let i = 1; i < trail.length; i++) {
+    const [ax, az] = trail[i - 1], [bx, bz] = trail[i];
+    const dx = bx - ax, dz = bz - az;
+    const t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
+    nearest = Math.min(nearest, (x - ax - t * dx) ** 2 + (z - az - t * dz) ** 2);
+  }
+  return Math.sqrt(nearest);
+}
+
+export const lakeLevel = .12;
+export const caves = [
+  { name: 'West Ridge Cave', x: -55, z: -172, width: 3.15, height: 4.1, length: 19 },
+  { name: 'Glacier Cave', x: 60, z: -197, width: 3.65, height: 4.55, length: 24 }
+];
+
+export function caveFloor(cave, z) {
+  const base = heightAt(cave.x, cave.z + .65);
+  return base - Math.max(0, cave.z - z) * .037;
+}
+
+export function cavePool(cave) {
+  return {
+    x: cave.x - cave.width * .22,
+    z: cave.z - cave.length * .66,
+    rx: cave.width * .48,
+    rz: cave.length * .22
+  };
+}
+
+export function caveGround(cave, x, z) {
+  const pool = cavePool(cave);
+  const dx = (x - pool.x) / pool.rx;
+  const dz = (z - pool.z) / pool.rz;
+  const angle = Math.atan2(dz, dx);
+  const border = 1 + .075 * Math.sin(angle * 3 + .7) + .04 * Math.cos(angle * 5);
+  const edge = clamp((border - Math.hypot(dx, dz)) / .48, 0, 1);
+  return caveFloor(cave, z) - .63 * edge * edge * (3 - 2 * edge);
+}
+
+export function caveWidth(cave, depth) {
+  const t = clamp(depth / cave.length, 0, 1);
+  return cave.width * (1 - .19 * Math.sin(t * Math.PI * 2) - .20 * t);
+}
+
+export function cavePath(current, x, z) {
+  if (current) {
+    const depth = current.z - z;
+    if (depth < 0) return { allowed: true, cave: null };
+    const inside = depth < current.length - .85 && Math.abs(x - current.x) < caveWidth(current, depth) * .87;
+    return { allowed: inside, cave: current };
+  }
+  const next = caves.find(cave => {
+    const depth = cave.z - z;
+    return depth >= 0 && depth < 1.35 && Math.abs(x - cave.x) < caveWidth(cave, depth) * .86;
+  });
+  return { allowed: true, cave: next ?? null };
+}
