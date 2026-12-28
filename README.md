@@ -10,6 +10,8 @@ python3 -m http.server 8000 --bind 127.0.0.1
 
 Open [The Great Divide](http://127.0.0.1:8000). The game uses Three.js with WebGL 2 and bundles the engine and assets locally. Open the URL with `?play=1` to go directly to the valley.
 
+Open **Graphics** to select Auto, Low, Medium, or High. Auto responds to sustained frame times by changing 3D resolution first. If needed, it then reduces distant vegetation, shadow resolution, and lake reflection cost. It remembers a stable setting for displays of similar size. Run the quality checks with `node --test tests/graphics.test.mjs`.
+
 | Input | Action |
 | --- | --- |
 | W, A, S, D | Walk |

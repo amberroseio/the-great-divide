@@ -107,33 +107,75 @@ function fishTypes() {
 }
 
 function lakePlants(scene) {
-  const positions = [], colors = [];
-  const bottom = new THREE.Color('#384e32'), tip = new THREE.Color('#81a060');
-  for (let i = 0; i < 1800; i++) {
+  const positions = [], colors = [], tips = [], faces = [];
+  const bottom = new THREE.Color('#3b623d'), tip = new THREE.Color('#a5ae5b');
+  const ribbonLow = new THREE.Color('#496a4a'), ribbonHigh = new THREE.Color('#89ab69');
+  function ribbon(x, y, z, angle, length, rise, width, bend, baseColor, tipColor) {
+    const dx = Math.cos(angle), dz = Math.sin(angle);
+    const first = tips.length;
+    const segments = 6;
+    for (let j=0; j<=segments; j++) {
+      const t = j/segments;
+      const curve = Math.sin(angle + t*3.2) * .10 * t;
+      for (const side of [-1,1]) {
+        const spread = (width * Math.sin(Math.PI*t) ** .72 * side) + curve;
+        positions.push(x + dx*length*t*t - dz*spread, y + rise*t, z + dz*length*t*t + dx*spread);
+        (t < .4 ? baseColor : tipColor).toArray(colors,colors.length);
+        tips.push(t * bend);
+      }
+      if (j) {
+        const i = first + (j-1)*2;
+        faces.push(i,i+2,i+1,i+1,i+2,i+3);
+      }
+    }
+  }
+  for (let i = 0; i < 3400; i++) {
     const x = -81 + ((i*.618033989)%1)*171;
     const z = -119 + ((i*.754877666)%1)*235;
     const y = heightAt(x,z);
-    if (y > -.48 || y < -4.9 || noise(x*.24,z*.24) < .427) continue;
-    const h = .35 + noise(z*.41,x*.57)*.79;
-    for (let blade = 0; blade < 7; blade++) {
+    const bed = noise(x*.16,z*.16);
+    if (y > -.52 || y < -12 || bed < .47) continue;
+    const long = noise(i*.17,8) < .44 && y < -2.4;
+    const h = long ? 1.1 + bed * 1.42 : .32 + noise(z*.41,x*.57)*.91;
+    for (let blade = 0; blade < (long ? 6 : 8); blade++) {
       const a = blade * 2.4 + i;
-      const dx = Math.cos(a), dz = Math.sin(a);
-      const reach = .15 + noise(i,blade*.82)*.47;
-      const high = h*(.52 + noise(blade*.22,i)*.57);
-      const mid = [x+dx*reach*.26,y+high*.55,z+dz*reach*.26];
-      const end = [x+dx*reach,y+high,z+dz*reach];
-      const spread = .035;
-      const left = [mid[0]-dz*spread,mid[1],mid[2]+dx*spread];
-      const right = [mid[0]+dz*spread,mid[1],mid[2]-dx*spread];
-      positions.push(x,y-.055,z,...left,...right,...left,...end,...right);
-      for (const color of [bottom,tip,bottom,tip,tip,bottom]) color.toArray(colors,colors.length);
+      const reach = .15 + noise(i,blade*.82)*(long ? .67 : .44);
+      const high = Math.min(-.13-y, h*(.52 + noise(blade*.22,i)*.57));
+      ribbon(x,y-.035,z,a,reach,high,long?.040:.023,long?.78:.42,long?ribbonLow:bottom,long?ribbonHigh:tip);
+    }
+  }
+  const shelves = [[-14,97],[-8,92],[5,91],[11,88],[17,99],[-32,77],[35,62],[-34,-72],[8,-100]];
+  for (const [ox,oz] of shelves) {
+    for (let i=0; i<19; i++) {
+      const a = i*2.39996, radius = Math.sqrt(i/19)*2.35;
+      const x = ox+Math.cos(a)*radius, z = oz+Math.sin(a)*radius;
+      const y = heightAt(x,z);
+      if (y > -.75 || y < -13) continue;
+      const height = Math.min(.83 + noise(x,z)*1.28, -y-.14);
+      for (let leaf=0; leaf<6; leaf++) {
+        ribbon(x,y-.04,z,a+leaf*2.4,.33+noise(i,leaf)*.38,height*(.64+noise(leaf,i)*.42),
+          .025+noise(i*.9,leaf)*.023,.61,ribbonLow,ribbonHigh);
+      }
     }
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
   geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+  geometry.setAttribute('bend',new THREE.Float32BufferAttribute(tips,1));
+  geometry.setIndex(faces);
   geometry.computeVertexNormals();
-  const material = new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,roughness:.81});
+  const material = new THREE.MeshStandardMaterial({vertexColors:true,side:THREE.DoubleSide,roughness:.84});
+  const current = { value:0 };
+  material.onBeforeCompile = shader => {
+    shader.uniforms.current = current;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float bend; uniform float current;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float flow = current * .87 + position.x * .36 + position.z * .29;
+        transformed.x += sin(flow) * bend * .24;
+        transformed.z += cos(flow * 1.13) * bend * .11;
+      `);
+  };
   scene.add(new THREE.Mesh(geometry,material));
   const cobbles = new THREE.InstancedMesh(new THREE.SphereGeometry(1,9,6),
     new THREE.MeshStandardMaterial({color:'#938778',roughness:.93}), 550);
@@ -155,10 +197,60 @@ function lakePlants(scene) {
   }
   cobbles.count = count;
   scene.add(cobbles);
+  return current;
+}
+
+function waterMotes(scene) {
+  const points = [];
+  for (let i=0; i<2400 && points.length<2250; i++) {
+    const x = -68 + ((i*.618033989)%1)*146;
+    const z = -103 + ((i*.754877666)%1)*211;
+    const bed = heightAt(x,z);
+    if (bed > -.95) continue;
+    const y = THREE.MathUtils.lerp(Math.max(-33,bed+.34), -.26, (i*.8725032)%1);
+    points.push(x,y,z);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(points,3));
+  const time = { value:0 };
+  const material = new THREE.ShaderMaterial({
+    transparent:true,depthWrite:false,uniforms:{time},
+    vertexShader:`
+      uniform float time;
+      varying float opacity;
+      void main() {
+        vec3 p = position;
+        p.x += sin(time*.37 + position.z*.73) * .68;
+        p.y += cos(time*.43 + position.x*.51) * .26;
+        vec4 view = modelViewMatrix * vec4(p,1.);
+        float d = -view.z;
+        opacity = smoothstep(.6, 3., d) * (1.-smoothstep(12.,39.,d)) *  (1. - smoothstep(-.61,-.12,p.y));
+        gl_PointSize = clamp(12./ max(d,1.),1.,3.);
+        gl_Position = projectionMatrix * view;
+      }
+    `,
+    fragmentShader:`
+      varying float opacity;
+      void main() {
+        float bubble = 1. - smoothstep(.08,.51,length(gl_PointCoord-.5));
+        gl_FragColor = vec4(.54,.76,.81, bubble*opacity*.36);
+        #include <colorspace_fragment>
+      }
+    `
+  });
+  const drift = new THREE.Points(geometry,material);
+  drift.visible = false;
+  scene.add(drift);
+  return (elapsed, underwater, quality) => {
+    drift.visible = underwater;
+    time.value = elapsed;
+    geometry.setDrawRange(0, Math.round(points.length / 3 * (quality === 'low' ? .52 : 1)));
+  };
 }
 
 export function buildLakeLife(scene) {
-  lakePlants(scene);
+  const current = lakePlants(scene);
+  const motes = waterMotes(scene);
   const makeFish = fishTypes();
   const routes = [
     [1,79,10,16,1.15], [-16,46,16,12,2.05], [11,16,26,22,2.6],
@@ -172,9 +264,10 @@ export function buildLakeLife(scene) {
     return {group,tailFin,x,z,rx,rz,phase:i*.16+school*1.6,i,depth};
   }));
 
+  const wash = {value:new THREE.Color('#2b797e')};
   const waterUnderside = new THREE.ShaderMaterial({
     side:THREE.BackSide, uniforms:{
-      time:{value:0}, wash:{value:new THREE.Color('#2b797e')}
+      time:{value:0}, wash
     },
     vertexShader:`
       varying vec3 vLake;
@@ -189,24 +282,56 @@ export function buildLakeLife(scene) {
       void main(){
         vec3 viewDir = normalize(vLake-cameraPosition);
         vec2 p = vLake.xz;
-        float ripples = sin(p.x*3.1+p.y*2.3+time*1.56) * sin(p.y*4.26-time*1.1);
-        float light = smoothstep(.12,.9,viewDir.y+.061*ripples);
-        float glints = pow(max(0.,ripples),8.) * .12;
-        vec3 water = mix(vec3(.065,.26,.29),vec3(.45,.71,.70),light*.73);
-        water += glints * (light*.36+.2);
-        water = mix(water,wash,smoothstep(5.,49.,distance(vLake,cameraPosition)));
+        vec2 q = p + sin(p.yx * .79 + vec2(time*.87, -time*.71)) * .64;
+        float waves = sin(q.x*4.4+p.y*2.1+time*1.31) * sin(q.y*3.7-time*1.1);
+        float shear = sin(q.x*12.6-q.y*10.7+time*1.91) * .23;
+        float ripples = waves*.77+shear;
+        float light = smoothstep(.10,.9,viewDir.y+.112*ripples);
+        float glitter = pow(max(0.,ripples + .15), 4.);
+        float sunlight = pow(max(0., dot(viewDir, normalize(vec3(-.44,.54,.71)))), 7.);
+        vec3 water = mix(vec3(.044,.19,.29),vec3(.44,.69,.72),light*.65);
+        water += vec3(.10,.28,.32) * glitter * (.25 + .75 * light);
+        water += vec3(.88,.93,.76) * sunlight * (.09 + .32 * glitter);
+        float horizon = smoothstep(-.73,.48,viewDir.y);
+        water = mix(water,wash * (.63 + .37 * horizon),smoothstep(7.,46.,distance(vLake,cameraPosition)));
         gl_FragColor = vec4(water,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
   });
+  const volume = new THREE.Mesh(new THREE.SphereGeometry(900,24,14),new THREE.ShaderMaterial({
+    side:THREE.BackSide,depthWrite:false,uniforms:{wash},
+    vertexShader:`
+      varying vec3 ray;
+      void main() {
+        ray = position;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
+      }
+    `,
+    fragmentShader:`
+      varying vec3 ray;
+      uniform vec3 wash;
+      void main() {
+        float horizon = smoothstep(-.73,.48,normalize(ray).y);
+        gl_FragColor = vec4(wash * (.63 + .37 * horizon),1.);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `
+  }));
+  volume.renderOrder = -10;
+  volume.visible = false;
+  scene.add(volume);
   const surface = new THREE.Mesh(new THREE.PlaneGeometry(177,245),waterUnderside);
   surface.rotation.x = -Math.PI/2;
   surface.position.set(7,lakeLevel-.006,-5);
   surface.visible = false;
   scene.add(surface);
-  return (time, underwater, hazeColor) => {
+  return (time, underwater, hazeColor, quality) => {
     surface.visible = underwater;
+    volume.visible = underwater;
+    current.value = time;
+    motes(time, underwater, quality);
     waterUnderside.uniforms.time.value = time;
     waterUnderside.uniforms.wash.value.copy(hazeColor);
     for (const {group,tailFin,x,z,rx,rz,phase,i,depth} of fish) {

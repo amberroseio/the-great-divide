@@ -1,9 +1,10 @@
 import * as THREE from 'three';
+import { displayInfo } from './graphics.js';
 import { buildCamp } from './camp-scene.js?v=2';
 import { campHeight } from './camp-ground.js';
 import { survival } from './survival.js';
 import { buildCaves, caveCutUniforms, caveCutGLSL } from './caves.js?v=4';
-import { buildLakeLife } from './lake-life.js?v=3';
+import { buildLakeLife } from './lake-life.js?v=6';
 import { butterflies, seeds } from './atmosphere.js';
 import { balsamroot, lupine, paintbrush } from './flowers.js?v=3';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
@@ -31,8 +32,10 @@ const surfaceNoiseGLSL = `
 `;
 const groundMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
 const groundTime = { value: 0 };
+const waterLight = { value: 0 };
 groundMaterial.onBeforeCompile = shader => {
   shader.uniforms.wetTime = groundTime;
+  shader.uniforms.waterLight = waterLight;
   shader.uniforms.caveMouths = { value: caveCutUniforms() };
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nvarying vec3 vGround;')
@@ -40,7 +43,7 @@ groundMaterial.onBeforeCompile = shader => {
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>
       varying vec3 vGround;
-      uniform float wetTime;
+      uniform float wetTime, waterLight;
       uniform vec4 caveMouths[${caves.length}];
       ${surfaceNoiseGLSL}
       void cutCave(vec4 entrance, float caveLength, float archHeight) {
@@ -52,13 +55,18 @@ groundMaterial.onBeforeCompile = shader => {
       float grit = surfaceNoise(vGround * 8.3) - .5;
       float patches = surfaceNoise(vGround * vec3(1.8,2.9,1.8)) - .5;
       diffuseColor.rgb *= 1. + grit * detailStrength * .34 + patches * .22;
-      if (vGround.y < .116 && abs(vGround.x - 7.) < 87. && abs(vGround.z + 5.) < 122.) {
-        vec2 p = vGround.xz;
-        float a = sin(p.x * 2.15 + p.y * 1.18 + sin(p.y*.73 + wetTime*.9)*1.64 + wetTime*.62);
-        float b = sin(p.y * 2.84 - p.x * .79 + sin(p.x*.58 + wetTime*.67)*1.49);
-        float caustic = pow(max(0.,1.-abs(a+b)*.83), 4.);
-        float falloff = exp(vGround.y * .19) * (1.-smoothstep(.14,1.27,length(fwidth(vGround))));
-        diffuseColor.rgb *= 1. + caustic * falloff * .64;
+      if (waterLight > 0. && vGround.y < .116 && abs(vGround.x - 7.) < 87. && abs(vGround.z + 5.) < 122.) {
+        vec2 p = vGround.xz + vGround.y * vec2(.30, -.18);
+        float t = wetTime * .74;
+        vec2 warp = sin(p.yx * .77 + vec2(t, -t)) * .83;
+        vec2 q = p + warp;
+        float a = sin(q.x * 1.46 + q.y * .58 + t);
+        float b = sin(q.y * 1.82 - q.x * .63 - t * .73);
+        float c = sin(q.x * 1.33 - q.y * 1.11 + t * .83);
+        float light = pow(max(0., 1. - abs(a + b * .54 + c * .44)), 5.);
+        float falloff = exp(vGround.y * .075) * (1. - smoothstep(.15, 1.45, length(fwidth(vGround))));
+        diffuseColor.rgb *= .93 + light * falloff * waterLight;
+        diffuseColor.rgb += vec3(.085,.17,.14) * light * falloff * waterLight;
       }
       ${caves.map((cave, i) => `cutCave(caveMouths[${i}], ${cave.length.toFixed(2)}, ${cave.height.toFixed(2)});`).join('\n')}
     `);
@@ -92,7 +100,8 @@ function terrain() {
   const shade = colorOf('#5b6693'), snow = colorOf('#e8d6d7');
   const meadowGreen = colorOf('#55783a'), meadowShade = colorOf('#426431');
   const fieldColor = new THREE.Color();
-  const bank = colorOf('#a49368'), dirt = colorOf('#9f805d'), deep = colorOf('#48695b');
+  const bank = colorOf('#a49368'), dirt = colorOf('#9f805d'), deep = colorOf('#556970');
+  const sand = colorOf('#b1a98b'), lakeSilt = colorOf('#8b876c');
   for (let i = 0; i < position.count; i++) {
     const x = position.getX(i), z = position.getZ(i);
     const y = heightAt(x, z);
@@ -102,10 +111,10 @@ function terrain() {
     color.copy(grass).lerp(dry, broad).lerp(dark, Math.max(0, .72 - broad) * .9);
     if (y < 3.5) color.lerp(bank, THREE.MathUtils.clamp((3.5 - y) / 3.5, 0, 1));
     if (y < 0) {
-      const depth = Math.min(1, -y / 4);
-      color.lerp(deep, depth);
-      const silt = THREE.MathUtils.smoothstep(-y, 6, 30) * (.47 + broad * .41);
-      color.lerp(fieldColor.copy(bank).multiplyScalar(.51), silt);
+      const depth = THREE.MathUtils.smoothstep(-y, 5, 33);
+      const deposit = noise(x*.10 + 17,z*.093);
+      color.copy(sand).lerp(lakeSilt, deposit * .88)
+        .lerp(deep, depth * (.45 + broad * .41));
     }
     if (y >= 0 && y < 55) {
       const cover = meadowCover(x, z);
@@ -221,7 +230,7 @@ function shoreline() {
   return texture;
 }
 
-function water() {
+function water(quality) {
   const shader = {
     ...Reflector.ReflectorShader,
     uniforms: {
@@ -268,11 +277,29 @@ function water() {
     `
   };
   const mesh = new Reflector(new THREE.PlaneGeometry(177, 245), {
-    textureWidth: 1024, textureHeight: 640, clipBias: .0007, multisample: 0, shader
+    textureWidth: quality.reflection[0], textureHeight: quality.reflection[1], clipBias: .0007, multisample: 0, shader
   });
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.set(7, waterLevel, -5);
-  return mesh;
+  let lastPaint = -Infinity;
+  let interval = quality.interval;
+  const drawReflection = mesh.onBeforeRender;
+  mesh.onBeforeRender = function (renderer, scene, camera) {
+    const now = performance.now();
+    if (now - lastPaint < interval) return;
+    lastPaint = now;
+    drawReflection.call(this, renderer, scene, camera);
+  };
+  function setQuality(settings) {
+    const target = mesh.getRenderTarget();
+    const [width, height] = settings.reflection;
+    interval = settings.interval;
+    if (width !== target.width || height !== target.height) {
+      target.setSize(width, height);
+      lastPaint = -Infinity;
+    }
+  }
+  return { mesh, setQuality };
 }
 
 function instances(scene, geometry, rows, material = matte, castShadow = true) {
@@ -289,6 +316,31 @@ function instances(scene, geometry, rows, material = matte, castShadow = true) {
     mesh.setColorAt(index, color.set(hex));
   });
   scene.add(mesh);
+  return mesh;
+}
+
+function vegetationTiles(scene, geometry, rows, material) {
+  const width = 36;
+  const tiles = new Map();
+  rows.forEach((row, i) => {
+    const x = Math.floor(row.x / width), z = Math.floor(row.z / width);
+    const key = x + ',' + z;
+    if (!tiles.has(key)) tiles.set(key, { x: (x+.5)*width, z: (z+.5)*width, rows: [] });
+    tiles.get(key).rows.push({ row, rank: Math.imul(i+1, 0x9e3779b1) >>> 0 });
+  });
+  const batches = Array.from(tiles.values(), tile => {
+    tile.rows.sort((a,b)=>a.rank-b.rank);
+    const mesh = instances(scene, geometry, tile.rows.map(item=>item.row), material, false);
+    mesh.computeBoundingSphere();
+    return { x:tile.x, z:tile.z, mesh, size:mesh.count };
+  });
+  return (player, density) => {
+    for (const { x, z, mesh, size } of batches) {
+      // Fade density by distance so the player's immediate surroundings stay full.
+      const distant = THREE.MathUtils.smoothstep(Math.hypot(x-player.x,z-player.z), 40, 105);
+      mesh.count = Math.round(size * mix(1, density, distant));
+    }
+  };
 }
 
 function treeCards() {
@@ -546,18 +598,32 @@ function plantMeadow(scene, material, scattered, understory) {
   const close = flowerModels.map(model => model(true));
   const distant = flowerModels.map(model => model(false));
   scattered.forEach((bed, i) => instances(scene, close[i], bed, material, false));
+  const patches = [];
   for (const tile of tiles.values()) {
     const lod = new THREE.LOD();
     lod.position.set(tile.x, tile.y, tile.z);
     const nearGroup = new THREE.Group(), farGroup = new THREE.Group();
     tile.beds.forEach((bed, i) => {
       instances(nearGroup, close[i], bed, material, false);
-      instances(farGroup, distant[i], bed, material, false);
+      const shuffled = bed.map((row,index)=>({ row, rank:Math.imul(index+1,0x9e3779b1)>>>0 }))
+        .sort((a,b)=>a.rank-b.rank).map(entry=>entry.row);
+      const mesh = instances(farGroup, distant[i], shuffled, material, false);
+      if (mesh) {
+        mesh.computeBoundingSphere();
+        patches.push({ tile, mesh, size:mesh.count, lod });
+      }
     });
     lod.addLevel(nearGroup, 0);
     lod.addLevel(farGroup, 13, .12);
     scene.add(lod);
   }
+  return (player, detail, density) => {
+    for (const { tile, mesh, size, lod } of patches) {
+      if (lod.levels[1].distance !== detail) lod.levels[1].distance = detail;
+      const distant = THREE.MathUtils.smoothstep(Math.hypot(tile.x-player.x,tile.z-player.z), 19, 57);
+      mesh.count = Math.round(size * mix(1, density, distant));
+    }
+  };
 }
 
 function brush(scene) {
@@ -622,10 +688,14 @@ function brush(scene) {
   const featherMaterial = grassMaterial.clone();
   featherMaterial.vertexColors = true;
   featherMaterial.onBeforeCompile = grassMaterial.onBeforeCompile;
-  plantMeadow(scene, featherMaterial, scattered, grassRows);
-  instances(scene, blades, grassRows, grassMaterial, false);
-  instances(scene, plume(), plumes, featherMaterial, false);
-  return wind;
+  const flowers = plantMeadow(scene, featherMaterial, scattered, grassRows);
+  const bladesAt = vegetationTiles(scene, blades, grassRows, grassMaterial);
+  const plumesAt = vegetationTiles(scene, plume(), plumes, featherMaterial);
+  return { wind, adjust(player, quality) {
+    flowers(player, quality.detail, quality.flowers);
+    bladesAt(player, quality.grass);
+    plumesAt(player, quality.grass);
+  } };
 }
 
 function piece(parent, geometry, hex, x, y, z, sx = 1, sy = 1, sz = 1) {
@@ -687,10 +757,11 @@ async function fauna(scene, camera) {
   return { wildlife, mount, gait, ears, hair, companion, companionGait, companionWalk, juniper, fitted, idle };
 }
 
-export async function createWorld(host) {
+export async function createWorld(host, graphics) {
   seed = 84517;
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.45));
+  let quality = graphics.settings();
+  renderer.setPixelRatio(quality.pixelRatio);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.16;
   renderer.shadowMap.enabled = true;
@@ -720,7 +791,7 @@ export async function createWorld(host) {
   sun.position.set(-245, 190, 100);
   sun.target.position.set(0, 0, -55);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(3072, 3072);
+  sun.shadow.mapSize.set(quality.shadow, quality.shadow);
   sun.shadow.camera.left = -220;
   sun.shadow.camera.right = 220;
   sun.shadow.camera.top = 210;
@@ -731,31 +802,47 @@ export async function createWorld(host) {
   sun.shadow.bias = -.00008;
   scene.add(sun, sun.target);
   scene.add(terrain());
-  const lake = water();
+  const reflections = water(quality);
+  const lake = reflections.mesh;
   scene.add(lake);
   const swimLife = buildLakeLife(scene);
   const caveWater = buildCaves(scene, lake);
   const canopyWind = forest(scene, spruce, larch);
-  const wind = brush(scene);
+  const vegetation = brush(scene);
   const flutter = butterflies(scene);
   const drift = seeds(scene);
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   markers(scene);
   const visibleCamp = buildCamp(scene);
   const { wildlife, mount, gait: walkCycle, ears, hair, companion, companionGait, companionWalk, juniper, fitted, idle } = await fauna(scene, camera);
-  const airFog = colorOf('#d9babb'), waterFog = colorOf('#328b90'), waterHorizon = colorOf('#2b797e');
-  const deepFog = colorOf('#23566e'), deepHorizon = colorOf('#183e57'), waterBackground = new THREE.Color();
+  const airFog = colorOf('#d9babb'), waterFog = colorOf('#448ea2'), waterHorizon = colorOf('#307d9a');
+  const deepFog = colorOf('#285c7f'), deepHorizon = colorOf('#1b4466'), waterBackground = new THREE.Color();
   host.replaceChildren(renderer.domElement);
   const target = new THREE.Vector3();
   let viewHeight = 0;
   let gait = 0;
+  let foliageX = Infinity, foliageZ = Infinity, foliageQuality;
   function resize() {
     const { width, height } = host.getBoundingClientRect();
     if (width < 1 || height < 1) return;
+    graphics.resize(displayInfo());
+    applyGraphics();
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.fov = camera.aspect < 1 ? 70 : 61;
     camera.updateProjectionMatrix();
+  }
+  function applyGraphics() {
+    const next = graphics.settings();
+    if (next.pixelRatio !== quality.pixelRatio) renderer.setPixelRatio(next.pixelRatio);
+    if (next.shadow !== quality.shadow) {
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+      sun.shadow.mapSize.set(next.shadow, next.shadow);
+      renderer.shadowMap.needsUpdate = true;
+    }
+    reflections.setQuality(next);
+    quality = next;
   }
   new ResizeObserver(resize).observe(host);
   resize();
@@ -818,17 +905,23 @@ export async function createWorld(host) {
     scene.fog.color.copy(underwater ? waterFog : airFog);
     if (underwater) scene.fog.color.lerp(deepFog, lakeDepth);
     waterBackground.copy(waterHorizon).lerp(deepHorizon, lakeDepth);
-    scene.background = underwater ? waterBackground : null;
     dome.visible = !underwater;
     lake.visible = !underwater;
-    swimLife(time, underwater, waterBackground);
+    swimLife(time, underwater, waterBackground, quality.id);
+    waterLight.value = underwater ? (quality.id === 'low' ? 1.0 : 1.32) : 0;
     caveWater(player, time);
     groundTime.value = time;
     dome.material.uniforms.haze.value = haze;
     lake.material.uniforms.haze.value = haze;
     lake.material.uniforms.time.value = time;
-    wind.value = reducedMotion.matches ? time * .4 : time;
-    canopyWind.value = wind.value;
+    if (foliageQuality !== quality.id || Math.hypot(player.x-foliageX,player.z-foliageZ) > 1.75) {
+      vegetation.adjust(player, quality);
+      foliageX = player.x;
+      foliageZ = player.z;
+      foliageQuality = quality.id;
+    }
+    vegetation.wind.value = reducedMotion.matches ? time * .4 : time;
+    canopyWind.value = vegetation.wind.value;
     flutter(time, reducedMotion.matches);
     drift(reducedMotion.matches ? time * .4 : time);
     renderer.render(scene, camera);
@@ -841,5 +934,5 @@ export async function createWorld(host) {
     if (target.z > 1) return null;
     return { x: (target.x + 1) * 50, y: (1 - target.y) * 50 };
   }
-  return { canvas: renderer.domElement, render, project };
+  return { canvas: renderer.domElement, render, project, applyGraphics };
 }

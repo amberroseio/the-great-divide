@@ -2,9 +2,13 @@ import { bounds, start, landmarks, heightAt, lakeLevel, caveGround, cavePath } f
 import { drawMap, mapLandmark } from './field-map.js?v=3';
 import { setupSurvival } from './survival-game.js?v=3';
 import { survival, camp } from './survival.js';
+import { createGraphics, displayInfo, presets } from './graphics.js';
 import { campAllows, campHeight } from './camp-ground.js';
 
 const $ = id => document.getElementById(id);
+let graphicsStorage;
+try { graphicsStorage = localStorage; } catch { /* Private storage can be unavailable. */ }
+const graphics = createGraphics(displayInfo(), graphicsStorage);
 const player = { ...start, yaw: -.08, pitch: -.072, mounted: false, swimming: false, diveDepth: 0, climbing: false, cave: null };
 const storageKey = 'great-divide-landmarks-v1';
 const found = new Set();
@@ -136,6 +140,40 @@ function populateHelp() {
   $('panel-body').replaceChildren(list, note);
 }
 
+function graphicsLabel() {
+  $('graphics-mode').textContent = graphics.mode === 'auto'
+    ? 'Auto' : presets.find(preset => preset.id === graphics.mode).label;
+}
+
+function populateGraphics() {
+  const options = [
+    ['auto', 'Auto', 'Adjusts quality as you play. Resolution changes first.'],
+    ['low', 'Low', 'Lighter shadows and reflections, with less distant vegetation.'],
+    ['medium', 'Medium', 'A balance of scene detail and performance.'],
+    ['high', 'High', 'Full vegetation, sharper shadows, and the clearest reflections.']
+  ];
+  const choices = makeElement('fieldset', '', 'graphics-options');
+  choices.append(makeElement('legend', 'Graphics quality'));
+  for (const [id, name, description] of options) {
+    const row = makeElement('label', '', 'graphics-choice');
+    const radio = document.createElement('input');
+    radio.type = 'radio';
+    radio.name = 'graphics-quality';
+    radio.value = id;
+    radio.checked = graphics.mode === id;
+    radio.addEventListener('change', () => {
+      if (!graphics.select(id)) return;
+      graphicsLabel();
+      world?.applyGraphics();
+    });
+    const words = makeElement('span', '', 'graphics-description');
+    words.append(makeElement('strong', name), makeElement('small', description));
+    row.append(radio, words);
+    choices.append(row);
+  }
+  $('panel-body').replaceChildren(choices);
+}
+
 function showPanel(name) {
   if (panel.open && openPanel === name) {
     panel.close();
@@ -147,7 +185,7 @@ function showPanel(name) {
   openPanel = name;
   $('panel-kicker').textContent = 'THE GREAT DIVIDE';
   $('panel-title').textContent = { map:'Field map', journal:'Field journal', help:'Controls',
-    inventory:'Field pack', story:'Camp story', bench:'Workbench', oven:'Clay oven' }[name];
+    inventory:'Field pack', story:'Camp story', bench:'Workbench', oven:'Clay oven', graphics:'Graphics' }[name];
   populatePanel();
   if (!panel.open) panel.showModal();
 }
@@ -156,6 +194,7 @@ function populatePanel(){
   if (openPanel === 'map') populateMap();
   else if (openPanel === 'journal') populateJournal();
   else if (openPanel === 'help') populateHelp();
+  else if (openPanel === 'graphics') populateGraphics();
   else if (openPanel) journey.populate(openPanel,$('panel-body'));
 }
 
@@ -284,7 +323,9 @@ function advancePlayer(dt) {
 function step(now) {
   if (!playing) return;
   requestAnimationFrame(step);
-  const dt = lastFrame ? Math.min(.05, (now - lastFrame) / 1000) : .016;
+  const frameMs = lastFrame ? now - lastFrame : 0;
+  const dt = frameMs ? Math.min(.05, frameMs / 1000) : .016;
+  const frameStart = performance.now();
   lastFrame = now;
   if (panel.open && advanced) return;
   elapsed += dt;
@@ -302,6 +343,9 @@ function step(now) {
   if (mapElapsed > .12) {
     mapElapsed = 0;
     drawMap(miniMap, player, found, active, false, journey.goal.target);
+  }
+  if (advanced && !panel.open && !document.hidden && graphics.sample(frameMs, performance.now() - frameStart)) {
+    world.applyGraphics();
   }
   advanced = true;
 }
@@ -324,9 +368,10 @@ async function begin() {
   button.firstChild.textContent = 'Loading the valley ';
   $('load-error').hidden = true;
   try {
-    const { createWorld } = await import('./world.js?v=13');
+    const { createWorld } = await import('./world.js?v=14');
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    world = await createWorld($('scene'));
+    world = await createWorld($('scene'), graphics);
+    graphics.hold();
     playing = true;
     stage.classList.add('playing');
     $('intro').hidden = true;
@@ -364,7 +409,9 @@ $('inventory-button').addEventListener('click', () => showPanel('inventory'));
 $('story-button').addEventListener('click', () => showPanel('story'));
 $('help-button').addEventListener('click', () => showPanel('help'));
 $('close-panel').addEventListener('click', () => panel.close());
-panel.addEventListener('close', () => { openPanel = undefined; });
+panel.addEventListener('close', () => { openPanel = undefined; graphics.hold(); });
+$('graphics-button').addEventListener('click', () => showPanel('graphics'));
+graphicsLabel();
 coarse.addEventListener('change', () => {
   $('touch-controls').hidden = !playing || !coarse.matches;
   $('aim').hidden = !playing || coarse.matches;
@@ -395,7 +442,7 @@ window.addEventListener('keydown', event => {
 });
 window.addEventListener('keyup', event => keys.delete(event.code));
 window.addEventListener('blur', () => { keys.clear(); drag = null; });
-document.addEventListener('visibilitychange', () => { if (document.hidden) keys.clear(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) keys.clear(); graphics.hold(); });
 document.addEventListener('mousemove', event => {
   if (playing && !journey.busy && !panel.open && document.pointerLockElement === world.canvas) look(event.movementX, event.movementY);
 });
