@@ -1,4 +1,4 @@
-export const bounds = { left: -430, right: 430, north: -545, south: 270 };
+export const bounds = { left: -430, right: 430, north: -1080, south: 270 };
 export const mapBounds = { left: -215, right: 215, north: -206, south: 166 };
 export const start = { x: -7, z: 142 };
 export const landmarks = [
@@ -13,6 +13,20 @@ export const trail = [
   [-108, 5], [-104, -34], [-91, -78], [-73, -109], [-31, -130],
   [14, -137], [63, -123], [81, -95], [80, -66], [51, -48]
 ];
+
+export const coastBoundary = -630;
+export const coastTrail = [
+  [60,-185],[115,-217],[161,-257],[203,-300],[246,-352],[270,-407],
+  [277,-471],[250,-538],[226,-605],[205,-667],[179,-717],[155,-755]
+];
+export const grotto = { id:'grotto', name:'Moonreed Grotto', x:9, z:-76, floor:-11.6, width:3.75, height:5.45, length:22 };
+export const destinations = [
+  { id:'grotto', name:grotto.name, x:grotto.x, z:grotto.z+2, y:-8.65 },
+  { id:'pass', name:'Saltwind Pass', x:270, z:-407 },
+  { id:'bay', name:'Tideglass Bay', x:171, z:-730 },
+  { id:'reef', name:'Coral Garden', x:145, z:-781, y:-6.5 }
+];
+export const isCoast = z => z < coastBoundary;
 
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 const hash = (x, y) => {
@@ -74,13 +88,28 @@ export function heightAt(x, z) {
     (gullies * gullies - .44) * 15 +
     (noise(x * .313 - z * .076, z * .24) - .50) * 5.6
   );
-  return valley + rolls + peninsula + ridge * .88 + rockFaces;
+  const land = valley + rolls + peninsula + ridge * .88 + rockFaces;
+  if (z > -616) return land;
+  const shoreline = -750 + Math.sin(x * .012) * 22 + Math.sin(x * .037) * 8;
+  const coastalDrop = z - shoreline;
+  const offshore = Math.max(0, -coastalDrop);
+  const reef = Math.exp(-(((x-145)/95)**2 + ((z+804)/52)**2));
+  const seabed = Math.max(-43, coastalDrop * (.48 - reef * .33)) +
+    (noise(x*.036,z*.045)-.5) * Math.min(6, offshore*.20);
+  const coast = coastalDrop > 0
+    ? Math.min(33, coastalDrop*.39) + (noise(x*.032,z*.042)-.5)*Math.min(5,coastalDrop*.23)
+    : seabed;
+  const t = clamp((-z - 616)/102,0,1);
+  return land + (coast-land) * t*t*(3-2*t);
 }
 
-export function trailDistance(x, z) {
+export const trailDistance = (x,z) => distanceToTrail(trail,x,z);
+export const coastTrailDistance = (x,z) => distanceToTrail(coastTrail,x,z);
+
+function distanceToTrail(route,x,z) {
   let nearest = Infinity;
-  for (let i = 1; i < trail.length; i++) {
-    const [ax, az] = trail[i - 1], [bx, bz] = trail[i];
+  for (let i = 1; i < route.length; i++) {
+    const [ax, az] = route[i - 1], [bx, bz] = route[i];
     const dx = bx - ax, dz = bz - az;
     const t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1);
     nearest = Math.min(nearest, (x - ax - t * dx) ** 2 + (z - az - t * dz) ** 2);
@@ -95,7 +124,7 @@ export const caves = [
 ];
 
 export function caveFloor(cave, z) {
-  const base = heightAt(cave.x, cave.z + .65);
+  const base = cave.floor ?? heightAt(cave.x, cave.z + .65);
   return base - Math.max(0, cave.z - z) * .037;
 }
 
@@ -109,6 +138,7 @@ export function cavePool(cave) {
 }
 
 export function caveGround(cave, x, z) {
+  if (cave.floor !== undefined) return caveFloor(cave,z);
   const pool = cavePool(cave);
   const dx = (x - pool.x) / pool.rx;
   const dz = (z - pool.z) / pool.rz;
@@ -135,4 +165,22 @@ export function cavePath(current, x, z) {
     return depth >= 0 && depth < 1.35 && Math.abs(x - cave.x) < caveWidth(cave, depth) * .86;
   });
   return { allowed: true, cave: next ?? null };
+}
+
+export function grottoOpening(x,z) {
+  const depth = grotto.z - z;
+  if (depth < 0 || depth > grotto.length - 1.3) return null;
+  const side = (x - grotto.x) / caveWidth(grotto,depth);
+  if (Math.abs(side) > .84) return null;
+  const floor = caveFloor(grotto,z);
+  const roof = floor + grotto.height * Math.sqrt(1 - side * side);
+  return { floor, roof, depth };
+}
+
+export function swimGrotto(inside, x, z, eyeY) {
+  if (z > grotto.z) return { inside:false, allowed:true };
+  const passage = grottoOpening(x,z);
+  if (inside) return { inside:true, allowed:Boolean(passage && eyeY > passage.floor+.23 && eyeY < passage.roof-.17) };
+  const entering = passage && passage.depth < 1.3 && eyeY > passage.floor+.22 && eyeY < passage.roof-.23;
+  return { inside:Boolean(entering), allowed:true };
 }

@@ -1,10 +1,12 @@
 import * as THREE from 'three';
-import { caveFloor, caveGround, caves, caveWidth, noise } from './world-data.js?v=4';
+import { caveFloor, caveGround, caves, caveWidth, grotto, noise } from './world-data.js?v=5';
 import { buildCavePool } from './cave-pool.js';
 import { mergeVertices } from './vendor/BufferGeometryUtils.js';
 
+export const caveCutouts = [...caves, grotto];
+
 export function caveCutUniforms() {
-  return caves.map(cave => new THREE.Vector4(cave.x, cave.z, cave.width, caveFloor(cave, cave.z)));
+  return caveCutouts.map(cave => new THREE.Vector4(cave.x, cave.z, cave.width, caveFloor(cave, cave.z)));
 }
 
 export const caveCutGLSL = `
@@ -128,8 +130,10 @@ function crystals(cave, group, quartz, glow) {
 function tunnel(cave) {
   const positions = [], colors = [], indices = [];
   const steps = 31, sections = 26;
-  const near = new THREE.Color('#85716d'), inside = new THREE.Color('#3a3639');
-  const floorColor = new THREE.Color('#605953'), color = new THREE.Color();
+  const underwater = cave.floor !== undefined;
+  const near = new THREE.Color(underwater ? '#5c7978' : '#85716d');
+  const inside = new THREE.Color(underwater ? '#31374a' : '#3a3639');
+  const floorColor = new THREE.Color(underwater ? '#56636e' : '#605953'), color = new THREE.Color();
   const ground = caveFloor(cave, cave.z);
   for (let row = 0; row <= steps; row++) {
     const depth = cave.length * row / steps - .075;
@@ -184,7 +188,7 @@ function tunnel(cave) {
     rock.setXYZ(i,x*scale,y*scale,z*scale);
   }
   archStone.computeVertexNormals();
-  const colorsAtMouth = ['#74615e','#85716c','#756865','#9d8279'];
+  const colorsAtMouth = underwater ? ['#49686f','#71908d','#556c72','#67837e'] : ['#74615e','#85716c','#756865','#9d8279'];
   for (let i = 0; i < 13; i++) {
     const a = i / 12 * Math.PI;
     const material = weatheredMaterial({color:colorsAtMouth[i%4]});
@@ -192,7 +196,7 @@ function tunnel(cave) {
     stone.position.set(cave.x + Math.cos(a)*(cave.width+.28), ground + Math.sin(a)*(cave.height+.34), cave.z-.34);
     stone.scale.set(.72 + .23 * Math.sin(i*2.49)**2,.96,.87+.31*Math.cos(i*.82)**2);
     stone.rotation.set(i*.25,a,i*.42);
-    stone.castShadow = true;
+    stone.castShadow = !underwater;
     group.add(stone);
   }
   const calcite = weatheredMaterial({color:'#706863'});
@@ -208,9 +212,9 @@ function tunnel(cave) {
     mineral.rotation.set(.23,i*.82,-.27*side);
     group.add(mineral);
   }
-  const light = new THREE.PointLight('#b0c1df',26,21,1.41);
+  const light = new THREE.PointLight(underwater ? '#77deda' : '#b0c1df',26,21,1.41);
   light.position.set(cave.x+.20,ground+2.65,cave.z-3.8);
-  const bounce = new THREE.PointLight('#9ba5be',9,10,1.6);
+  const bounce = new THREE.PointLight(underwater ? '#a78cf7' : '#9ba5be', underwater ? 21 : 9,10,1.6);
   bounce.position.set(cave.x-.96,ground+1.20,cave.z - cave.length*.68);
   group.add(light,bounce);
   return group;
@@ -226,6 +230,22 @@ export function buildCaves(scene, lake) {
     scene.add(group);
     return { cave, surface };
   });
+  const submerged = tunnel(grotto);
+  crystals(grotto, submerged, quartz, glow);
+  const crystalSpire = new THREE.Mesh(quartz, new THREE.MeshStandardMaterial({
+    color:'#87cbc5', vertexColors:true, emissive:'#416f75', emissiveIntensity:.68, roughness:.42
+  }));
+  for (let i=0; i<8; i++) {
+    const depth=6+i*1.43, z=grotto.z-depth;
+    const width=caveWidth(grotto,depth);
+    const shard=crystalSpire.clone();
+    shard.position.set(grotto.x+Math.sin(i*2.4)*width*.58,caveFloor(grotto,z)+grotto.height*.91,z);
+    const height=.32 + noise(i,26)*.58;
+    shard.scale.set(.08,height,.10);
+    shard.rotation.set(.32*Math.cos(i),i,Math.PI+.31*Math.sin(i));
+    submerged.add(shard);
+  }
+  scene.add(submerged);
   return (player, elapsed) => {
     time.value = elapsed;
     for (const { cave, surface } of pools) {

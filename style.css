@@ -211,3 +211,5 @@ dialog::backdrop{background:#1015109e;backdrop-filter:blur(3px)}
 }
 #swim-tip{gap:8px;padding:7px 10px;font-size:13px;font-weight:700;background:#172a31eb;border-color:#bcd7d075}
 #swim-tip kbd{font-size:11px;background:#314751;border-color:#739299}
+.chart-tabs{display:flex;gap:6px;margin-bottom:9px;flex-wrap:wrap}
+.chart-tabs .landmark[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}

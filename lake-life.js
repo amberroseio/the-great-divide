@@ -1,14 +1,22 @@
 import * as THREE from 'three';
-import { heightAt, lakeLevel, noise } from './world-data.js?v=4';
+import { heightAt, lakeLevel, noise, isCoast, grotto, grottoOpening } from './world-data.js?v=5';
 
 const TAU = Math.PI * 2;
 
-function troutGeometry(salmon) {
+const fishPalettes = [
+  { back:'#45674c',side:'#b5867f',flank:'#f387a0',belly:'#e0ce9e',fin:'#a97655',shape:1 },
+  { back:'#416357',side:'#91afac',flank:'#d1c1a7',belly:'#e1ddbd',fin:'#847f60',shape:.87 },
+  { back:'#405346',side:'#9a824c',flank:'#ddab55',belly:'#ce8a5d',fin:'#c67448',shape:1.16 },
+  { back:'#31548c',side:'#4aa7cf',flank:'#e1bd54',belly:'#a8dbdf',fin:'#d5a748',shape:1.56 },
+  { back:'#5c4681',side:'#b772b2',flank:'#e7b466',belly:'#e5a88a',fin:'#a77ac9',shape:1.27 },
+  { back:'#376e72',side:'#84cbad',flank:'#d6e7b3',belly:'#afd8bd',fin:'#57959a',shape:1.08 }
+];
+
+function troutGeometry(palette, type) {
   const positions = [], colors = [], indices = [];
-  const back = new THREE.Color(salmon ? '#465e46' : '#325747');
-  const side = new THREE.Color(salmon ? '#b7867f' : '#849896');
-  const flank = new THREE.Color(salmon ? '#dd8793' : '#c2967c');
-  const belly = new THREE.Color('#decea9'), dark = new THREE.Color('#334937');
+  const back = new THREE.Color(palette.back), side = new THREE.Color(palette.side);
+  const flank = new THREE.Color(palette.flank), belly = new THREE.Color(palette.belly);
+  const dark = new THREE.Color('#334937');
   const color = new THREE.Color();
   const rings = 29, sides = 24;
   for (let row = 0; row <= rings; row++) {
@@ -18,7 +26,7 @@ function troutGeometry(salmon) {
     for (let col = 0; col < sides; col++) {
       const angle = col / sides * TAU;
       const vertical = Math.sin(angle);
-      positions.push(Math.cos(angle)*height*.66, vertical*height, z);
+      positions.push(Math.cos(angle)*height*.66, vertical*height*palette.shape, z);
       const olive = THREE.MathUtils.smoothstep(vertical,.03,.85);
       color.copy(side).lerp(back,olive).lerp(belly,THREE.MathUtils.smoothstep(-vertical,.05,1));
       color.lerp(flank,(1-THREE.MathUtils.smoothstep(Math.abs(vertical+.045),.055,.28))*.70);
@@ -26,6 +34,11 @@ function troutGeometry(salmon) {
       if (scale > .69 && vertical > -.3 && row > 3 && row < rings-5) {
         color.lerp(dark,(scale-.69)*1.9);
       }
+      if (type >= 3) {
+        const bar = Math.sin(t*(type===4?38:24)+vertical*1.5);
+        if (bar>.52) color.lerp(type===3 ? flank : back, (bar-.52)*.97);
+      }
+      if (type===2 && scale>.74 && vertical > -.4) color.lerp(flank,(scale-.74)*1.8);
       color.multiplyScalar(.94 + .079 * Math.sin(row * 2 + col * 1.9)).toArray(colors,colors.length);
       if (row) {
         const a = (row-1)*sides+col, b = (row-1)*sides+(col+1)%sides;
@@ -76,30 +89,30 @@ function fishTypes() {
         diffuseColor.rgb *= 1.-freckle*.54;
       `);
   };
-  const fins = new THREE.MeshStandardMaterial({color:'#9d7457',roughness:.63,side:THREE.DoubleSide});
+  const fins = fishPalettes.map(palette=>new THREE.MeshStandardMaterial({color:palette.fin,roughness:.59,side:THREE.DoubleSide}));
   const tail = fin([[0,0,0],[0,.064,-.09],[0,.135,-.23],[0,.018,-.18],[0,-.094,-.22],[0,-.066,-.09]]);
   const dorsal = fin([[0,.09,.18],[0,.202,.078],[0,.196,-.017],[0,.140,-.12],[0,.094,-.15],[0,.087,-.04]]);
   const pectoral = fin([[.055,-.040,.17],[.083,-.092,.13],[.135,-.110,.011],[.119,-.098,-.089],[.072,-.077,-.043],[.055,-.045,.07]]);
   const eyeball = new THREE.SphereGeometry(1,10,8);
   const iris = new THREE.MeshStandardMaterial({color:'#d6a453',roughness:.33});
   const pupil = new THREE.MeshStandardMaterial({color:'#1d2522',roughness:.25});
-  const bodies = [troutGeometry(true),troutGeometry(false)];
+  const bodies = fishPalettes.map(troutGeometry);
   return (type) => {
     const group = new THREE.Group();
-    group.add(new THREE.Mesh(bodies[type],skin),new THREE.Mesh(dorsal,fins));
-    const tailFin = new THREE.Mesh(tail,fins);
+    group.add(new THREE.Mesh(bodies[type],skin),new THREE.Mesh(dorsal,fins[type]));
+    const tailFin = new THREE.Mesh(tail,fins[type]);
     tailFin.position.z = -.435;
     group.add(tailFin);
     for (const sign of [-1,1]) {
-      const lower = new THREE.Mesh(pectoral,fins);
+      const lower = new THREE.Mesh(pectoral,fins[type]);
       lower.scale.x = sign;
       group.add(lower);
       const eye = new THREE.Mesh(eyeball,iris);
       eye.scale.set(.011,.024,.024);
-      eye.position.set(sign*.049,.032,.339);
+      eye.position.set(sign*.049,.032*fishPalettes[type].shape,.339);
       const dot = new THREE.Mesh(eyeball,pupil);
       dot.scale.set(.009,.013,.013);
-      dot.position.set(sign*.059,.033,.342);
+      dot.position.set(sign*.059,.033*fishPalettes[type].shape,.342);
       group.add(eye,dot);
     }
     return {group,tailFin};
@@ -158,6 +171,21 @@ function lakePlants(scene) {
       }
     }
   }
+  const rushes = [[-10,103],[12,101],[18,98],[-15,-89],[1,-73],[17,-72]];
+  const stems = new THREE.Color('#7b7b43');
+  for(const [ox,oz] of rushes){
+    for(let i=0;i<9;i++){
+      const a=i*2.39996,r=Math.sqrt(i/9)*2.1;
+      const x=ox+Math.cos(a)*r,z=oz+Math.sin(a)*r,y=heightAt(x,z);
+      if(y>-.9||y< -15) continue;
+      const h=Math.min(4.0, 1.85+noise(x,z)*2.3);
+      ribbon(x,y-.04,z,a,.25,h,.018,.93,stems,tip);
+      for(let j=1;j<=5;j++){
+        const t=j/6;
+        ribbon(x,y+t*h,z,a+j*2.399,.44+noise(i,j)*.53,.28+noise(j,i)*.50,.035,.38+t*.44,ribbonLow,ribbonHigh);
+      }
+    }
+  }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
   geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
@@ -202,6 +230,12 @@ function lakePlants(scene) {
 
 function waterMotes(scene) {
   const points = [];
+  for(let i=0;i<124;i++){
+    const angle=i*2.39996, radius=Math.sqrt(i/124)*3.2;
+    const x=grotto.x+Math.cos(angle)*radius,z=grotto.z-2-(i*.618033989%1)*18;
+    const cave=grottoOpening(x,z);
+    if(cave) points.push(x,THREE.MathUtils.lerp(cave.floor+.36,cave.roof-.40,(i*.7632)%1),z);
+  }
   for (let i=0; i<2400 && points.length<2250; i++) {
     const x = -68 + ((i*.618033989)%1)*146;
     const z = -103 + ((i*.754877666)%1)*211;
@@ -253,15 +287,19 @@ export function buildLakeLife(scene) {
   const motes = waterMotes(scene);
   const makeFish = fishTypes();
   const routes = [
-    [1,79,10,16,1.15], [-16,46,16,12,2.05], [11,16,26,22,2.6],
-    [30,-24,20,18,3.1], [-10,-58,22,18,1.55], [12,-85,19,11,2.35],
-    [1,16,15,20,9], [-9,-16,14,19,16], [8,-12,8,15,26]
+    [1,79,10,16,1.15,0,7], [-16,46,16,12,2.05,1,11], [11,16,26,22,2.6,0,7],
+    [30,-24,20,18,3.1,2,6], [-10,-58,22,18,1.55,1,10], [12,-85,19,11,2.35,0,7],
+    [1,16,15,20,9,2,7], [-9,-16,14,19,16,1,9], [8,-12,8,15,26,2,6],
+    [4,90,8,7,1.6,1,12], [11,-70,7,7,6.7,2,7], [9,-87,1.65,5.5,8.7,0,6],
+    [143,-759,17,12,4,3,9], [155,-781,18,15,5,4,14], [122,-786,19,16,4.7,5,12],
+    [176,-798,13,18,7.0,4,10], [127,-810,18,13,8.5,3,10], [170,-830,20,13,13,5,10]
   ];
-  const fish = routes.flatMap(([x,z,rx,rz,depth],school)=>Array.from({length:7},(_,i)=>{
-    const {group,tailFin} = makeFish((i+school)%2);
-    group.scale.setScalar(.52 + i*.079 + (school%2)*.064);
+  const fish = routes.flatMap(([x,z,rx,rz,depth,type,number],school)=>Array.from({length:number},(_,i)=>{
+    const {group,tailFin} = makeFish(type);
+    const size = type===1 ? .31+(i%5)*.072 : type===2 ? .67+(i%5)*.15 : .48+(i%6)*.089;
+    group.scale.setScalar(size);
     scene.add(group);
-    return {group,tailFin,x,z,rx,rz,phase:i*.16+school*1.6,i,depth};
+    return {group,tailFin,x,z,rx,rz,phase:i*.081+school*1.6,i,depth,type,cave:school===11};
   }));
 
   const wash = {value:new THREE.Color('#2b797e')};
@@ -299,7 +337,7 @@ export function buildLakeLife(scene) {
         #include <colorspace_fragment>
       }`
   });
-  const volume = new THREE.Mesh(new THREE.SphereGeometry(900,24,14),new THREE.ShaderMaterial({
+  const volume = new THREE.Mesh(new THREE.SphereGeometry(1920,24,14),new THREE.ShaderMaterial({
     side:THREE.BackSide,depthWrite:false,uniforms:{wash},
     vertexShader:`
       varying vec3 ray;
@@ -326,25 +364,34 @@ export function buildLakeLife(scene) {
   surface.rotation.x = -Math.PI/2;
   surface.position.set(7,lakeLevel-.006,-5);
   surface.visible = false;
-  scene.add(surface);
-  return (time, underwater, hazeColor, quality) => {
-    surface.visible = underwater;
+  const seaSurface = new THREE.Mesh(new THREE.PlaneGeometry(2300,1370),waterUnderside);
+  seaSurface.rotation.x=-Math.PI/2;
+  seaSurface.position.set(0,lakeLevel-.006,-1333);
+  seaSurface.visible=false;
+  scene.add(surface,seaSurface);
+  return (time, underwater, hazeColor, quality, player) => {
+    const atSea=isCoast(player.z);
+    surface.visible = underwater && !atSea;
+    seaSurface.visible = underwater && atSea;
     volume.visible = underwater;
     current.value = time;
-    motes(time, underwater, quality);
+    motes(time, underwater && !atSea, quality);
     waterUnderside.uniforms.time.value = time;
     waterUnderside.uniforms.wash.value.copy(hazeColor);
-    for (const {group,tailFin,x,z,rx,rz,phase,i,depth} of fish) {
-      const t = time*.061 + phase;
-      const px = x + Math.cos(t)*rx + Math.sin(t*2.1+i)*1.6;
-      const pz = z + Math.sin(t)*rz + i*.72;
-      const floor = heightAt(px,pz);
-      const targetDepth = depth + Math.sin(t*1.93) * (.43 + depth * .048) + (i%3)*.19;
-      group.visible = floor < -.73;
-      group.position.set(px,Math.max(floor+.40, lakeLevel-targetDepth),pz);
-      group.rotation.y = Math.atan2(-Math.sin(t)*rx + Math.cos(t*2.1+i)*3.36,Math.cos(t)*rz);
-      group.rotation.z = Math.sin(time*3.1+phase)*.078;
-      tailFin.rotation.y = Math.sin(time*9.2+phase*10.2)*.46;
+    for (const {group,tailFin,x,z,rx,rz,phase,i,depth,type,cave} of fish) {
+      group.visible = underwater && atSea === (type >= 3) && Math.hypot(x-player.x,z-player.z)<(quality==='low'?55:84);
+      if (!group.visible) continue;
+      const t = time*(type===1 ? .13 : .075) + phase;
+      const nudge = cave ? .25 : 1.32;
+      const px = x + Math.cos(t)*rx + Math.sin(t*2.1+i)*nudge;
+      const pz = z + Math.sin(t)*rz + (i%6-2.5)*(cave ? .22 : .54);
+      const floor = cave ? (grottoOpening(px,pz)?.floor ?? grotto.floor) : heightAt(px,pz);
+      const targetDepth = depth + Math.sin(t*1.93)*(.38 + depth*.044) + (i%3)*.16;
+      group.visible = floor < -.66;
+      group.position.set(px,Math.max(floor+.27, lakeLevel-targetDepth),pz);
+      group.rotation.y = Math.atan2(-Math.sin(t)*rx + Math.cos(t*2.1+i)*(2.1*nudge),Math.cos(t)*rz);
+      group.rotation.z = Math.sin(time*3.1+phase)*.067;
+      tailFin.rotation.y = Math.sin(time*(type===1 ? 13 : 9.2)+phase*10.2)*.46;
     }
   };
 }

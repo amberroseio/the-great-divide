@@ -1,6 +1,6 @@
 # The Great Divide
 
-A single-player exploration game in a fictional Rocky Mountain valley inspired by Wyoming and Alberta. Follow the shore and mountain trails on foot or horseback. Find all four landmarks to complete the field journal. Two cave entrances are marked on the field map. Swim in the lake or climb the ridges on foot. Discoveries are saved in the browser.
+A single-player exploration game in a fictional Rocky Mountain valley inspired by Wyoming and Alberta. Follow the shore and mountain trails on foot or horseback. Find all four landmarks to complete the field journal. Two cave entrances are marked on the field map. Swim in Willow Lake or climb the ridges on foot. Discoveries are saved in the browser.
 
 Run the game from this directory with Python 3:
 
@@ -25,10 +25,14 @@ Open **Graphics** to select Auto, Low, Medium, or High. Auto responds to sustain
 | J | Field journal |
 | Esc | Close a panel or release the mouse |
 
-On touchscreens, use the on-screen arrows to move, drag the view to look, and tap **Mount horse** to ride. The dive and surface buttons appear in the lake.
+On touchscreens, use the on-screen arrows to move, drag the view to look, and tap **Mount horse** to ride. The dive and surface buttons appear while swimming.
 
 The horse and moose are animated GLB assets in `assets/models`. They can be imported into Blender or regenerated from the included source with `node tools/build-animals.mjs`.
 
+
+## Lake and coast
+
+Moonreed Grotto opens in the underwater wall of Willow Lake. Follow the reeds and crystals into the grotto, then swim back out through the entrance to surface. From Glacier Inlet, use the **Mountain route** chart to follow Saltwind Pass north to Tideglass Bay. The **Coast** chart marks Coral Garden just offshore.
 
 ## Camp story
 

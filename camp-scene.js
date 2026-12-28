@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { heightAt, noise } from './world-data.js?v=4';
+import { heightAt, noise } from './world-data.js?v=5';
 import { camp, resources, survival } from './survival.js';
 import { dwellings } from './camp-ground.js';
 import { mergeVertices } from './vendor/BufferGeometryUtils.js';

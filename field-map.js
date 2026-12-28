@@ -1,11 +1,16 @@
-import { heightAt, noise, trail, landmarks, mapBounds, caves } from './world-data.js?v=4';
+import { heightAt, noise, trail, landmarks, mapBounds, caves, coastTrail, destinations } from './world-data.js?v=5';
 
 const backgrounds = new Map();
 const water = [.21, .34, .34];
 const grass = [.32, .37, .27];
 const rock = [.57, .55, .43];
 
-function transform(width, height) {
+const overviewBounds = { left:-390, right:390, north:-926, south:179 };
+const coastBounds = { left:-99, right:405, north:-947, south:-519 };
+const chartBounds = { valley:mapBounds, route:overviewBounds, coast:coastBounds };
+
+function transform(width, height, chart) {
+  const mapBounds=chartBounds[chart] ?? chartBounds.valley;
   const midX = (mapBounds.right + mapBounds.left) / 2;
   const midZ = (mapBounds.south + mapBounds.north) / 2;
   const scale = Math.min(width / (mapBounds.right - mapBounds.left), height / (mapBounds.south - mapBounds.north));
@@ -16,15 +21,15 @@ function transform(width, height) {
   };
 }
 
-function background(width, height) {
-  const key = `${width}x${height}`;
+function background(width, height, chart) {
+  const key = `${width}x${height}:${chart}`;
   if (backgrounds.has(key)) return backgrounds.get(key);
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext('2d');
   const pixels = context.createImageData(width, height);
-  const map = transform(width, height);
+  const map = transform(width, height, chart);
   for (let py = 0; py < height; py += 2) {
     for (let px = 0; px < width; px += 2) {
       const [x, z] = map.world(px, py);
@@ -49,25 +54,31 @@ function background(width, height) {
     }
   }
   context.putImageData(pixels, 0, 0);
-  context.strokeStyle = '#d2b37ca6';
   context.lineWidth = width > 500 ? 2 : 1.5;
-  context.setLineDash([4, 4]);
-  context.beginPath();
-  trail.forEach(([x, z], i) => {
-    const [px, py] = map.point(x, z);
-    if (i) context.lineTo(px, py);
-    else context.moveTo(px, py);
-  });
-  context.stroke();
+  context.setLineDash([4,4]);
+  function trace(route, color) {
+    context.strokeStyle = color;
+    context.beginPath();
+    route.forEach(([x,z], i)=>{
+      const [px,py] = map.point(x,z);
+      if(i) context.lineTo(px,py);
+      else context.moveTo(px,py);
+    });
+    context.stroke();
+  }
+  trace(trail, '#d2b37ca6');
+  trace(coastTrail, '#edc586cc');
   backgrounds.set(key, canvas);
   return canvas;
 }
 
-export function drawMap(canvas, player, found, active, detailed = false, objective = null) {
+export function drawMap(canvas, player, found, active, detailed = false, objective = null, selectedChart) {
   const { width, height } = canvas;
   const context = canvas.getContext('2d');
-  const map = transform(width, height);
-  context.drawImage(background(width, height), 0, 0);
+  const chart = selectedChart ?? (player.z < -520 ? 'coast' : player.z < -211 ? 'route' : 'valley');
+  canvas.dataset.chart = chart;
+  const map = transform(width, height, chart);
+  context.drawImage(background(width, height, chart), 0, 0);
   const radius = detailed ? 6 : 4.5;
   for (const landmark of landmarks) {
     const [x, y] = map.point(landmark.x, landmark.z);
@@ -111,6 +122,21 @@ export function drawMap(canvas, player, found, active, detailed = false, objecti
       context.fillStyle = '#f2c7aa';
       context.fillText(cave.name, x + 11, y + 4);
     }
+  }
+  if(detailed) for(const place of destinations) {
+    if (chart==='route' && place.id==='reef') continue;
+    if (chart!=='valley' && place.id==='grotto') continue;
+    const [x,y]=map.point(place.x,place.z);
+    if(x<8 || x>width-8 || y<8 || y>height-8) continue;
+    context.beginPath();
+    context.arc(x,y,6,0,Math.PI*2);
+    context.fillStyle=active===place.id ? '#ffe2a1' : '#393e38';
+    context.strokeStyle='#f1c878';context.lineWidth=1.6;
+    context.fill();context.stroke();
+    context.font='650 12px system-ui';
+    context.strokeStyle='#253327';context.lineWidth=3;
+    context.strokeText(place.name,x+10,y+4);
+    context.fillStyle='#ffe5ac';context.fillText(place.name,x+10,y+4);
   }
   if (objective && !active) {
     const [ox,oy]=map.point(objective.x,objective.z);
@@ -157,8 +183,9 @@ export function mapLandmark(canvas, event) {
   const rect = canvas.getBoundingClientRect();
   const x = (event.clientX - rect.left) * canvas.width / rect.width;
   const y = (event.clientY - rect.top) * canvas.height / rect.height;
-  const map = transform(canvas.width, canvas.height);
-  return landmarks.find(landmark => {
+  const chart = canvas.dataset.chart;
+  const map = transform(canvas.width, canvas.height, chart);
+  return [...landmarks,...destinations].filter(place => !(chart==='route' && place.id==='reef') && !(chart!=='valley' && place.id==='grotto')).find(landmark => {
     const [px, py] = map.point(landmark.x, landmark.z);
     return Math.hypot(x - px, y - py) < 19;
   });

@@ -1,5 +1,5 @@
-import { bounds, start, landmarks, heightAt, lakeLevel, caveGround, cavePath } from './world-data.js?v=4';
-import { drawMap, mapLandmark } from './field-map.js?v=3';
+import { bounds, start, landmarks, heightAt, lakeLevel, caveGround, cavePath, isCoast, grotto, grottoOpening, swimGrotto, destinations } from './world-data.js?v=5';
+import { drawMap, mapLandmark } from './field-map.js?v=4';
 import { setupSurvival } from './survival-game.js?v=3';
 import { survival, camp } from './survival.js';
 import { createGraphics, displayInfo, presets } from './graphics.js';
@@ -9,7 +9,7 @@ const $ = id => document.getElementById(id);
 let graphicsStorage;
 try { graphicsStorage = localStorage; } catch { /* Private storage can be unavailable. */ }
 const graphics = createGraphics(displayInfo(), graphicsStorage);
-const player = { ...start, yaw: -.08, pitch: -.072, mounted: false, swimming: false, diveDepth: 0, climbing: false, cave: null };
+const player = { ...start, yaw: -.08, pitch: -.072, mounted: false, swimming: false, diveDepth: 0, climbing: false, cave: null, grotto: false };
 const storageKey = 'great-divide-landmarks-v1';
 const found = new Set();
 try {
@@ -28,6 +28,7 @@ let world;
 let loading = false;
 let playing = false;
 let active;
+let mapChart;
 let openPanel;
 let toastTimer;
 let lastFrame = 0;
@@ -72,26 +73,34 @@ function populateMap() {
     const landmark = mapLandmark(canvas, event);
     if (landmark) setWaypoint(landmark);
   });
-  const note = makeElement('p', 'Select a landmark to set a waypoint. Arched markers show caves.', 'panel-note');
+  const note = makeElement('p', 'Trace the dotted route over Saltwind Pass to reach the coast. Select a destination to follow it.', 'panel-note');
+  const charts = makeElement('div', '', 'chart-tabs');
+  for (const [id, label] of [['valley','Willow Basin'],['route','Mountain route'],['coast','Tideglass Bay']]) {
+    const tab = makeElement('button',label,'landmark');
+    tab.setAttribute('aria-pressed',String(mapChart===id));
+    tab.addEventListener('click',()=>{mapChart=id;populateMap();$('panel-body').querySelector('[aria-pressed="true"]')?.focus();});
+    charts.append(tab);
+  }
   const follow = makeElement('button','Follow story objective','landmark');
   follow.addEventListener('click',()=>{active=undefined; populateMap();});
   follow.setAttribute('aria-pressed',String(!active));
   const list = makeElement('div', '', 'landmark-list');
-  for (const landmark of landmarks) {
+  const places = mapChart==='valley' ? [...landmarks,destinations[0]] : destinations.filter(place=>place.id!=='grotto');
+  for (const place of places) {
     const button = makeElement('button', '', 'landmark');
-    button.classList.toggle('active', active === landmark.id);
-    button.setAttribute('aria-pressed', active === landmark.id);
-    const icon = makeElement('span', found.has(landmark.id) ? '◆' : '◇');
+    button.classList.toggle('active', active === place.id);
+    button.setAttribute('aria-pressed', active === place.id);
+    const icon = makeElement('span', found.has(place.id) ? '◆' : '◇');
     icon.setAttribute('aria-hidden', 'true');
-    button.append(icon, document.createTextNode(landmark.name));
+    button.append(icon, document.createTextNode(place.name));
     button.addEventListener('click', () => {
-      setWaypoint(landmark);
-      [...$('panel-body').querySelectorAll('.landmark')][landmarks.indexOf(landmark)].focus();
+      setWaypoint(place);
+      $('panel-body').querySelector('.landmark-list .active')?.focus();
     });
     list.append(button);
   }
-  body.replaceChildren(canvas, note, follow, list);
-  drawMap(canvas, player, found, active, true, journey.goal.target);
+  body.replaceChildren(charts, canvas, note, follow, list);
+  drawMap(canvas, player, found, active, true, journey.goal.target, mapChart);
 }
 
 function populateJournal() {
@@ -183,6 +192,7 @@ function showPanel(name) {
   keys.clear();
   if (document.pointerLockElement) document.exitPointerLock();
   openPanel = name;
+  if(name==='map') mapChart = player.z < -520 ? 'coast' : player.z < -211 ? 'route' : 'valley';
   $('panel-kicker').textContent = 'THE GREAT DIVIDE';
   $('panel-title').textContent = { map:'Field map', journal:'Field journal', help:'Controls',
     inventory:'Field pack', story:'Camp story', bench:'Workbench', oven:'Clay oven', graphics:'Graphics' }[name];
@@ -225,7 +235,8 @@ function updateHud() {
   const heading = (Math.round(-player.yaw * 180 / Math.PI) % 360 + 360) % 360;
   const cardinal = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(heading / 45) % 8];
   $('compass-label').textContent = `${cardinal} ${String(heading).padStart(3, '0')}°`;
-  $('region-label').textContent = (player.swimming ? 'Willow Lake' : player.cave?.name ?? region).toUpperCase();
+  $('region-label').textContent = (player.grotto ? grotto.name : player.cave?.name ??
+    (isCoast(player.z) ? 'Tideglass Bay' : player.swimming ? 'Willow Lake' : region)).toUpperCase();
   const land = player.cave ? caveGround(player.cave, player.x, player.z) : heightAt(player.x, player.z);
   const depth = Math.max(0, player.diveDepth - .44);
   $('elevation-label').textContent = player.swimming
@@ -234,15 +245,16 @@ function updateHud() {
   $('swim-tip').hidden = !player.swimming || coarse.matches;
   $('touch-swim').hidden = !player.swimming;
   $('climb-status').hidden = !player.climbing;
+  $('mini-region').textContent = player.z < -520 ? 'TIDEGLASS BAY' : player.z < -211 ? 'SALTWIND PASS' : 'WILLOW BASIN';
   $('horse-button').hidden = player.swimming || Boolean(player.cave) || (!player.mounted && !journey.canMount);
-  const marked = landmarks.find(landmark => landmark.id === active) ?? journey.goal.target;
+  const marked = landmarks.find(place => place.id === active) ?? destinations.find(place => place.id === active) ?? journey.goal.target;
   journey.hud();
   guideTo(marked, depth);
 }
 
 function guideTo(target, depth) {
   waypoint.hidden = true;
-  if (!target || journey.busy || player.cave || (player.swimming && depth > .07)) return;
+  if (!target || journey.busy || player.cave || (player.swimming && depth > .07 && target.y === undefined)) return;
   const dx = target.x - player.x, dz = target.z - player.z;
   const distance = Math.hypot(dx, dz);
   if (distance < 1.2 || journey.nearTarget(target)) return;
@@ -272,7 +284,8 @@ function setMounted(mounted) {
 }
 
 function swim(dt) {
-  const bed = heightAt(player.x, player.z);
+  const passage = player.grotto && grottoOpening(player.x, player.z);
+  const bed = passage ? passage.floor : heightAt(player.x, player.z);
   const wasSwimming = player.swimming;
   player.swimming = !player.cave && bed < (wasSwimming ? -.49 : -.71);
   if (!player.swimming) {
@@ -282,7 +295,8 @@ function swim(dt) {
   if (player.mounted) setMounted(false);
   const change = Number(keys.has('KeyC')) - Number(keys.has('Space'));
   const maximum = Math.max(0, lakeLevel + .44 - bed - .37);
-  player.diveDepth = Math.max(0, Math.min(maximum, player.diveDepth + change * dt * 3.3));
+  const minimum = passage ? lakeLevel + .44 - passage.roof + .29 : 0;
+  player.diveDepth = Math.max(minimum, Math.min(maximum, player.diveDepth + change * dt * 3.3));
 }
 
 function advancePlayer(dt) {
@@ -304,7 +318,8 @@ function advancePlayer(dt) {
   const speed = player.swimming ? (fast ? 5.3 : 3.65) : player.mounted ? (player.leading ? 6.0 : fast ? 25 : 14) : (fast ? 13 : 7.5);
   let stride = dt * speed;
   const entry = cavePath(player.cave, x + dx * stride, z + dz * stride);
-  if (!entry.allowed || !campAllows(x,z,x+dx*stride,z+dz*stride)) return false;
+  const wetEntry = player.swimming && swimGrotto(player.grotto, x+dx*stride, z+dz*stride, lakeLevel+.44-player.diveDepth);
+  if (wetEntry?.allowed === false || !entry.allowed || !campAllows(x,z,x+dx*stride,z+dz*stride)) return false;
   if (!entry.cave && !player.cave && !player.swimming) {
     const uphill = (Math.max(lakeLevel, campHeight(x + dx * stride, z + dz * stride)) - currentFloor) / stride;
     if (uphill > 1.18) {
@@ -317,6 +332,11 @@ function advancePlayer(dt) {
   player.x = Math.max(bounds.left + 4, Math.min(bounds.right - 4, x + dx * stride));
   player.z = Math.max(bounds.north + 4, Math.min(bounds.south - 4, z + dz * stride));
   player.cave = entry.cave;
+  if (wetEntry?.inside && !player.grotto && !player.visitedGrotto) {
+    player.visitedGrotto = true;
+    notify('Exploration', grotto.name, 'Follow the crystals into the chamber. Swim back through the mouth to surface.');
+  }
+  player.grotto = Boolean(wetEntry?.inside);
   return true;
 }
 
@@ -368,7 +388,7 @@ async function begin() {
   button.firstChild.textContent = 'Loading the valley ';
   $('load-error').hidden = true;
   try {
-    const { createWorld } = await import('./world.js?v=14');
+    const { createWorld } = await import('./world.js?v=15');
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     world = await createWorld($('scene'), graphics);
     graphics.hold();

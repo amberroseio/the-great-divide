@@ -4,7 +4,7 @@ import {
   storyGoal, supplies, survival
 } from './survival.js';
 import { dwellings, onFloor } from './camp-ground.js';
-import { heightAt } from './world-data.js?v=4';
+import { heightAt } from './world-data.js?v=5';
 
 const $ = id => document.getElementById(id);
 const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);

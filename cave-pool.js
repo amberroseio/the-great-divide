@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Reflector } from './vendor/Reflector.js';
-import { caveFloor, caveGround, cavePool, noise } from './world-data.js?v=4';
+import { caveFloor, caveGround, cavePool, noise } from './world-data.js?v=5';
 
 function poolReflector(cave, lake, time) {
   const pool = cavePool(cave);
