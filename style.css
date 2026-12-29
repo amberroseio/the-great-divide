@@ -215,3 +215,5 @@ dialog::backdrop{background:#1015109e;backdrop-filter:blur(3px)}
 .chart-tabs .landmark[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
 
 #swim-tip small{border-left:1px solid #e3bf7f;padding-left:9px;color:#ffe0a6}
+
+.lead-status.wildlife-warning{color:#ffd0a7;font-weight:700}

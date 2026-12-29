@@ -1,10 +1,10 @@
 import {
-  add, camp, canAfford, chapters, count, finishBuildStep, loadSurvival, makeRecipe,
-  nextBuildStep, recipeBlock, recipes, recipeById, resourceKinds, resources, saveSurvival,
+  add, camp, canAfford, chapters, count, depleteResource, finishBuildStep, loadSurvival, makeRecipe,
+  nextBuildStep, recipeBlock, recipes, recipeById, renewResources, resourceKinds, resources, saveSurvival,
   storyGoal, supplies, survival
-} from './survival.js?v=2';
+} from './survival.js?v=3';
 import { dwellings, onFloor } from './camp-ground.js';
-import { heightAt, shoreSpots } from './world-data.js?v=6';
+import { heightAt, shoreSpots } from './world-data.js?v=7';
 
 const $ = id => document.getElementById(id);
 const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
@@ -29,7 +29,8 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
   loadSurvival();
   const animals = {
     horse:{ ...camp.horse, yaw:-.72 },
-    moose:{ ...camp.moose, yaw:.45, moving:false }
+    moose:{ ...camp.moose, yaw:.45, moving:false },
+    bull:{ ...camp.bull, yaw:.8, moving:false, chasing:false }
   };
   player.animals=animals;
   let task;
@@ -41,6 +42,7 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
   let lastRest=-60;
   const lastCatch=new Map();
   let clock=0;
+  let nextRenewal=0;
   let workshopResult='';
   const touchInput=matchMedia('(pointer: coarse)');
 
@@ -110,6 +112,7 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
 
   function forage(node) {
     const kind=resourceKinds[node.kind];
+    if (node.respawnAt) return;
     if (kind.tool && !count(kind.tool)) {
       notify('Tool needed',kind.name,`Make a ${supplies[kind.tool].name.toLowerCase()} at the workbench.`);
       return;
@@ -121,10 +124,11 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
     beginTask(kind.action,kind.skill,2,()=>{
       const extra=node.kind==='wood' && count('hatchet') ? 2 : 0;
       add(node.kind,kind.quantity+extra);
+      depleteResource(node);
       if (node.kind==='leather') survival.salvaged=true;
       saveSurvival();
       notify('Packed',`+${kind.quantity+extra} ${supplies[node.kind].name.toLowerCase()}`,
-        node.kind==='clay' ? 'The fine clay can be shaped at camp.' : 'Added to your pack.');
+        node.kind==='clay' ? 'The fine clay can be shaped at camp.' : node.kind==='leather' ? 'Added to your pack.' : 'This patch is spent. A fresh one will appear nearby.');
     }, kind.tool ? 6 : 4);
   }
   function workOn(site) {
@@ -173,7 +177,7 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
   }
   function tame(animal) {
     const isHorse=animal.kind==='horse';
-    const trust=isHorse?'horseTrust':'mooseTrust';
+    const trust=isHorse?'horseTrust':animal.kind==='bull'?'bullTrust':'mooseTrust';
     if (player.mounted) {
       notify('Approach on foot',animal.name,'Dismount and approach slowly to offer willow.');
       return;
@@ -188,7 +192,7 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
       survival[trust]++;
       saveSurvival();
       notify(survival[trust]===2?'Trust earned':'A little closer',animal.name,
-        survival[trust]===2?(isHorse?'Juniper will let you fit a saddle.':'Willow is comfortable with you nearby.')
+        survival[trust]===2?(isHorse?'Juniper will let you fit a saddle.':animal.kind==='bull'?'Alder will let you approach Willow.':'Willow is comfortable with you nearby.')
           :'One more calm offering will earn their trust.');
     });
   }
@@ -218,6 +222,7 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
     }
   }
   function mooseAction(time) {
+    if (survival.bullTrust<2 || animals.bull.chasing) return;
     if (survival.mooseTrust<2) return tame(animals.moose);
     if (player.mounted) return startLead();
     if (!count('pail')) {
@@ -292,9 +297,9 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
       const d=distance(player,point);
       if(d<=range) points.push({point,label,run,d});
     }
-    if(player.cave) return null;
+    if(player.cave || animals.bull.chasing) return null;
     if(player.swimming) {
-      resources.filter(p=>p.kind==='clay').forEach(point=>offer(point,'Dig lake clay',()=>forage(point)));
+      resources.filter(p=>p.kind==='clay' && !p.respawnAt).forEach(point=>offer(point,'Dig lake clay',()=>forage(point)));
     } else {
       if(!player.mounted) {
         if(!count('hammer')) offer(camp.hammer,'Search survey pack',()=>{
@@ -314,14 +319,15 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
           }
         });
         resources.forEach(node=>{
-          if(node.kind!=='clay' && !(node.kind==='leather' && survival.salvaged)) offer(node,resourceKinds[node.kind].action,()=>forage(node));
+          if(!node.respawnAt && node.kind!=='clay' && !(node.kind==='leather' && survival.salvaged)) offer(node,resourceKinds[node.kind].action,()=>forage(node));
         });
         shoreSpots.forEach(spot=>offer(spot,'Fish from the bank',()=>fish(spot)));
         if (survival.built.fire) offer(camp.garden,gardenLabel(),tendGarden);
+        if (survival.bullTrust<2) offer(animals.bull,'Offer willow to Alder',()=>tame(animals.bull));
         const label=survival.horseTrust<2 ? 'Offer willow to Juniper' : !survival.tacked ? 'Fit Juniper’s saddle' : 'Mount Juniper';
         offer(animals.horse,label,horseAction);
       }
-      if(!player.mounted || survival.mooseTrust===2) {
+      if(survival.bullTrust===2 && (!player.mounted || survival.mooseTrust===2)) {
         const label=survival.mooseTrust<2 ? 'Offer willow to Willow'
           : player.mounted ? (player.leading?'Ask Willow to wait':'Lead Willow') : 'Collect moose milk';
         offer(animals.moose,label,()=>mooseAction(time),player.mounted?7:animals.moose.reach);
@@ -351,8 +357,49 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
     onMounted(true);
   }
 
+  function updateBull(dt) {
+    const {bull,moose}=animals;
+    const distanceToWillow=distance(player,moose);
+    const canChase=survival.bullTrust<2 && !player.swimming && !player.cave;
+    if (!canChase || distanceToWillow>26) bull.chasing=false;
+    if (canChase && distanceToWillow<11 && !bull.chasing) {
+      if (task) stopTask();
+      bull.chasing=true;
+      notify('Wildlife','Alder is chasing you','Leave the crossing to give Willow space. Offer Alder sweet willow from the trail.');
+    }
+    const point=bull.chasing ? player : camp.bull;
+    const dx=point.x-bull.x, dz=point.z-bull.z;
+    const remaining=Math.hypot(dx,dz);
+    bull.moving=remaining>.22;
+    if (!bull.moving) return;
+    if (bull.chasing && remaining<2.05) {
+      if (player.mounted) onMounted(false);
+      player.x=camp.bull.x-11;
+      player.z=camp.bull.z+9;
+      player.leading=false;
+      bull.chasing=false;
+      spendEnergy(14);
+      notify('Chased off','Back on the trail','Alder drove you away from Willow. You lost 14% energy.');
+      return;
+    }
+    const stride=Math.min(remaining,dt*(bull.chasing?9.0:2.1));
+    const x=bull.x+dx/remaining*stride, z=bull.z+dz/remaining*stride;
+    if (heightAt(x,z)<-.39) {
+      bull.chasing=false;
+      return;
+    }
+    bull.x=x;
+    bull.z=z;
+    bull.yaw=Math.atan2(dx,dz);
+  }
+
   function update(dt,time,moving) {
     clock=time;
+    if (time>=nextRenewal) {
+      nextRenewal=time+1;
+      renewResources();
+    }
+    updateBull(dt);
     if(task) {
       task.elapsed+=dt;
       updateTask();
@@ -404,6 +451,7 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
       const facts=canAfford(step.costs)?step.note:`Still needed: ${shortfall(step.costs)}.`;
       return `Stage ${survival.plans[point.id]+1} of ${recipeById[point.id].steps.length} · ${facts}`;
     }
+    if (point.kind==='bull') return count('forage') ? `Alder’s trust · ${survival.bullTrust} of 2 offerings` : 'Bring sweet willow before you approach Willow.';
     if (point.kind==='horse' && survival.horseTrust<2) {
       return count('forage') ? `Juniper’s trust · ${survival.horseTrust} of 2 offerings` : 'Gather sweet willow to earn Juniper’s trust.';
     }
@@ -440,7 +488,10 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
     $('starter-keys').hidden=!starter;
     $('interact-detail').hidden=!detail;
     $('interact-button').hidden=!interaction;
-    $('lead-status').hidden=!player.leading;
+    const animalNotice=$('lead-status');
+    animalNotice.hidden=!player.leading && !animals.bull.chasing;
+    animalNotice.textContent=animals.bull.chasing ? 'Alder is chasing you · Leave the crossing' : 'Willow is following';
+    animalNotice.classList.toggle('wildlife-warning',animals.bull.chasing);
   }
 
   function addItems(body) {

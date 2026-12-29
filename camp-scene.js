@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { heightAt, noise, shoreSpots } from './world-data.js?v=6';
-import { camp, resources, survival } from './survival.js?v=2';
+import { heightAt, noise, shoreSpots } from './world-data.js?v=7';
+import { camp, resources, survival } from './survival.js?v=3';
 import { dwellings } from './camp-ground.js';
 import { mergeVertices } from './vendor/BufferGeometryUtils.js';
 
@@ -99,8 +99,7 @@ function surveyPack(scene) {
   return group;
 }
 function props(scene) {
-  const salvage=[];
-  resources.forEach((node,index)=>{
+  const patches=resources.map((node,index)=>{
     const group=groundGroup(scene,node);
     const turn=index*2.399;
     group.rotation.y=turn;
@@ -134,10 +133,18 @@ function props(scene) {
       for(let i=0;i<4;i++) block(group,wood[i],0,.24+i*.11,0,.80,.097,.54);
       for(const x of [-.32,.32]) block(group,dark,x,.38,0,.067,.44,.57);
       mesh(group,cylinder,leather,.04,.73,.05,.20,.55,.20).rotation.z=Math.PI/2;
-      salvage.push(group);
+
     }
+    return {node,group};
   });
-  return salvage;
+  return () => {
+    for (const {node,group} of patches) {
+      group.visible=!node.respawnAt && !(node.kind==='leather' && survival.salvaged);
+      if (node.x!==group.position.x || node.z!==group.position.z) {
+        group.position.set(node.x,heightAt(node.x,node.z),node.z);
+      }
+    }
+  };
 }
 
 function footing(g,p,w=p.w,d=p.d) {
@@ -373,7 +380,7 @@ export function buildCamp(scene) {
   refuge(scene);
   workbench(scene);
   const pack=surveyPack(scene);
-  const salvage=props(scene);
+  const updatePatches=props(scene);
   const sites=makeDwellings(scene);
   const hearth=campfire(scene);
   const showGarden=gardenBeds(scene);
@@ -382,7 +389,7 @@ export function buildCamp(scene) {
   return time=>{
     showGarden();
     pack.visible=!survival.inventory.hammer;
-    for(const item of salvage) item.visible=!survival.salvaged;
+    updatePatches();
     for(const [id,stages] of Object.entries(sites)){
       const progress=survival.plans[id] || 0;
       for(let i=0;i<stages.length;i++) stages[i].visible=progress>i && !(id==='hut' && i===1 && progress>=3);

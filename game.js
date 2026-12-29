@@ -1,8 +1,8 @@
 import { clockLabel } from './daylight.js';
-import { bounds, offshoreStart, offshoreLimit, start, landmarks, heightAt, lakeLevel, caveGround, cavePath, isCoast, grotto, grottoOpening, swimGrotto, destinations } from './world-data.js?v=6';
+import { bounds, offshoreStart, offshoreLimit, start, landmarks, heightAt, lakeLevel, caveGround, cavePath, isCoast, grotto, grottoOpening, swimGrotto, destinations } from './world-data.js?v=7';
 import { drawMap, mapLandmark } from './field-map.js?v=5';
-import { setupSurvival } from './survival-game.js?v=4';
-import { survival, camp } from './survival.js?v=2';
+import { setupSurvival } from './survival-game.js?v=5';
+import { survival, camp } from './survival.js?v=3';
 import { createGraphics, displayInfo, presets } from './graphics.js';
 import { campAllows, campHeight } from './camp-ground.js';
 
@@ -399,7 +399,7 @@ async function begin() {
   button.firstChild.textContent = 'Loading the valley ';
   $('load-error').hidden = true;
   try {
-    const { createWorld } = await import('./world.js?v=16');
+    const { createWorld } = await import('./world.js?v=17');
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     world = await createWorld($('scene'), graphics);
     graphics.hold();

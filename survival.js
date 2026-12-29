@@ -1,3 +1,5 @@
+import { heightAt, noise } from './world-data.js?v=7';
+
 export const supplies = {
   hammer: { name: 'Survey hammer', mark: '⚒', note: 'The surveyor’s hammer opens up the workbench.' },
   wood: { name: 'Wood', mark: '▥' },
@@ -36,6 +38,7 @@ export const camp = {
   cabin: { id: 'cabin', kind: 'rest', name: 'Log cabin', x: -32, z: 154.3, reach: 4 },
   garden: { id:'garden', kind:'garden', name:'Camp garden', x:-11.7, z:149.5, reach:4.5 },
   horse: { id: 'horse', kind: 'horse', name: 'Juniper', x: -33.4, z: 115.2, reach: 3.7 },
+  bull: { id:'bull', kind:'bull', name:'Alder', x:-67, z:108, reach:4.8 },
   moose: { id: 'moose', kind: 'moose', name: 'Willow', x: -54.4, z: 96.4, reach: 4.6 }
 };
 
@@ -57,11 +60,11 @@ const deposits = {
   forage: [[-31,115],[-50,103],[-59,87],[-98,33],[75,-68],[-41,-129]],
   berries: [[-3,126],[-32,119],[-59,91],[-114,8]],
   roots: [[-31,122],[-9,126],[-59,103],[-109,30],[-117,-11]],
-  clay: [[-9,105],[7,102],[21,101],[-40,74],[-55,33],[19,-105]],
+  clay: [[-9,105],[7,102],[21,101],[-24,79],[-48,29],[16,-101]],
   leather: [[-39,107]]
 };
 export const resources = Object.entries(deposits).flatMap(([kind, points]) =>
-  points.map(([x,z], i) => ({ id: kind + i, kind, name: resourceKinds[kind].name, x, z, reach: kind === 'clay' ? 4.2 : 3.6 }))
+  points.map(([x,z], i) => ({ id: kind + i, kind, name: resourceKinds[kind].name, x, z, homeX:x, homeZ:z, respawnAt:0, generation:0, reach: kind === 'clay' ? 4.2 : 3.6 }))
 );
 
 const construction = {
@@ -118,7 +121,7 @@ export const recipeById = Object.fromEntries(recipes.map(recipe => [recipe.id, r
 const saveKey = 'great-divide-survival-v1';
 export const survival = {
   inventory: {}, built: {}, plans: {}, salvaged: false, sheltered: false, occupied: false, horseTrust: 0, mooseTrust: 0, tacked: false,
-  rode: false, milked: false, broughtMoose: false, energy: 100, garden:{ stage:0, readyAt:0 }
+  bullTrust: 0, rode: false, milked: false, broughtMoose: false, energy: 100, garden:{ stage:0, readyAt:0 }
 };
 export function loadSurvival() {
   try {
@@ -134,9 +137,18 @@ export function loadSurvival() {
       if (progress === steps.length || saved?.built?.[id] === true) survival.built[id] = true;
     }
     for (const key of ['tacked','rode','milked','broughtMoose','occupied','salvaged','sheltered']) survival[key] = saved?.[key] === true;
-    for (const key of ['horseTrust', 'mooseTrust']) {
+    for (const key of ['horseTrust', 'mooseTrust', 'bullTrust']) {
       if ([0,1,2].includes(saved?.[key])) survival[key] = saved[key];
     }
+    if (saved?.bullTrust===undefined && (survival.mooseTrust>0 || survival.milked)) survival.bullTrust=2;
+    for (const node of resources) {
+      const record=saved?.resourcePatches?.[node.id];
+      if (!Number.isSafeInteger(record?.generation) || record.generation<1) continue;
+      if (!Number.isFinite(record.x) || !Number.isFinite(record.z) ||
+          Math.hypot(record.x-node.homeX,record.z-node.homeZ)>16 || !Number.isFinite(record.respawnAt)) continue;
+      Object.assign(node,{x:record.x,z:record.z,generation:record.generation,respawnAt:record.respawnAt});
+    }
+    renewResources();
     if ([1,2].includes(saved?.garden?.stage)) {
       survival.garden={ stage:saved.garden.stage, readyAt:Number.isFinite(saved.garden.readyAt) ? saved.garden.readyAt : 0 };
     }
@@ -147,7 +159,10 @@ export function loadSurvival() {
 }
 
 export function saveSurvival() {
-  try { localStorage.setItem(saveKey, JSON.stringify(survival)); } catch { /* Play can continue in memory. */ }
+  const resourcePatches=Object.fromEntries(resources.filter(node=>node.generation>0).map(node=>[
+    node.id, { x:node.x, z:node.z, generation:node.generation, respawnAt:node.respawnAt }
+  ]));
+  try { localStorage.setItem(saveKey, JSON.stringify({...survival,resourcePatches})); } catch { /* Play can continue in memory. */ }
 }
 
 export const count = id => survival.inventory[id] || 0;
@@ -192,11 +207,40 @@ export function finishBuildStep(recipe, step) {
   return true;
 }
 
+export function depleteResource(node) {
+  if (node.kind==='leather') return;
+  node.generation++;
+  node.respawnAt=Date.now()+(node.kind==='wood' || node.kind==='stone' ? 110_000 : 75_000);
+}
+
+export function renewResources(now=Date.now()) {
+  let changed=false;
+  for (const node of resources) {
+    if (!node.respawnAt || now<node.respawnAt) continue;
+    const angle=noise(node.homeX+node.generation*2.71,node.homeZ)*Math.PI*2;
+    for(let candidate=0;candidate<18;candidate++){
+      const a=angle+candidate*2.39996;
+      const radius=6+candidate%4*2;
+      const x=node.homeX+Math.cos(a)*radius, z=node.homeZ+Math.sin(a)*radius;
+      const bed=heightAt(x,z);
+      if (node.kind==='clay' ? bed>-.85 || bed< -8 : bed<.12) continue;
+      if (Math.hypot(x-node.x,z-node.z)<4) continue;
+      if (resources.some(other=>other!==node && Math.hypot(x-other.x,z-other.z)<2.1)) continue;
+      if (Object.values(camp).some(site=>Math.hypot(x-site.x,z-site.z)<3.8)) continue;
+      Object.assign(node,{x,z});
+      break;
+    }
+    node.respawnAt=0;
+    changed=true;
+  }
+  if (changed) saveSurvival();
+}
+
 export function nearestResource(id, player) {
   let nearest;
   let distance = Infinity;
   for (const node of resources) {
-    if (node.kind !== id) continue;
+    if (node.kind !== id || node.respawnAt) continue;
     const d = Math.hypot(node.x - player.x, node.z - player.z);
     if (d < distance) {
       nearest = node;
@@ -214,7 +258,7 @@ export const chapters = [
   { id:'shelter', title:'A roof before night', note:'Lash a brush shelter as your first home above ground.', complete:()=>survival.built.shelter },
   { id:'saddle', title:'The patient horse', note:'Salvage the old tack and craft a saddle for Juniper.', complete:()=>count('saddle')>0 },
   { id:'horse', title:'A partner on the trail', note:'Earn Juniper’s trust with two calm offerings. Fit the saddle and take your first ride.', complete:()=>survival.rode },
-  { id:'moose', title:'At Willow Crossing', note:'Befriend Willow, collect milk in a wooden pail, then lead her to camp from horseback.', complete:()=>survival.broughtMoose },
+  { id:'moose', title:'At Willow Crossing', note:'Earn Alder’s trust before approaching Willow. Collect her milk in a pail and lead her back from horseback.', complete:()=>survival.broughtMoose },
   { id:'oven', title:'Clay from the shallows', note:'Make a spade, dig lakebed clay, and build a clay oven that can roast roots and fire bricks.', complete:()=>survival.built.oven },
   { id:'hut', title:'Walls of earth', note:'Build a woven frame and plaster it with reed fiber and clay.', complete:()=>survival.built.hut },
   { id:'cabin', title:'A home for winter', note:'Raise a log cabin with a stone footing and a fired-brick chimney.', complete:()=>survival.occupied }
@@ -247,6 +291,8 @@ export function storyGoal(player, animals) {
         : goal('Gather sweet willow for Juniper', nearestResource('forage',player));
       return goal(survival.tacked ? 'Mount Juniper' : 'Fit Juniper’s saddle', animals.horse);
     case 'moose':
+      if (survival.bullTrust < 2) return count('forage') ? goal('Offer willow to Alder', animals.bull)
+        : goal('Gather sweet willow for Alder', nearestResource('forage',player));
       if (survival.mooseTrust < 2) return count('forage') ? goal('Offer willow to Willow', animals.moose)
         : goal('Gather sweet willow for the moose', nearestResource('forage',player));
       if (!count('pail')) return craft('pail');

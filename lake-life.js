@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { heightAt, lakeLevel, noise, isCoast, grotto, grottoOpening } from './world-data.js?v=6';
+import { heightAt, lakeLevel, noise, isCoast, grotto, grottoOpening } from './world-data.js?v=7';
 
 const TAU = Math.PI * 2;
 
@@ -142,12 +142,12 @@ function lakePlants(scene) {
       }
     }
   }
-  for (let i = 0; i < 3400; i++) {
+  for (let i = 0; i < 5100; i++) {
     const x = -81 + ((i*.618033989)%1)*171;
     const z = -119 + ((i*.754877666)%1)*235;
     const y = heightAt(x,z);
     const bed = noise(x*.16,z*.16);
-    if (y > -.52 || y < -12 || bed < .47) continue;
+    if (y > -.52 || y < -12 || bed < .475) continue;
     const long = noise(i*.17,8) < .44 && y < -2.4;
     const h = long ? 1.1 + bed * 1.42 : .32 + noise(z*.41,x*.57)*.91;
     for (let blade = 0; blade < (long ? 6 : 8); blade++) {
@@ -157,7 +157,7 @@ function lakePlants(scene) {
       ribbon(x,y-.035,z,a,reach,high,long?.040:.023,long?.78:.42,long?ribbonLow:bottom,long?ribbonHigh:tip);
     }
   }
-  const shelves = [[-14,97],[-8,92],[5,91],[11,88],[17,99],[-32,77],[35,62],[-34,-72],[8,-100]];
+  const shelves = [[-14,97],[-8,92],[5,91],[11,88],[17,99],[-32,77],[35,62],[-34,-72],[8,-100],[-24,96],[22,87],[30,72],[50,43],[-47,46],[-52,18],[-43,-30],[-29,-92],[26,-96],[44,-61]];
   for (const [ox,oz] of shelves) {
     for (let i=0; i<19; i++) {
       const a = i*2.39996, radius = Math.sqrt(i/19)*2.35;
@@ -171,7 +171,7 @@ function lakePlants(scene) {
       }
     }
   }
-  const rushes = [[-10,103],[12,101],[18,98],[-15,-89],[1,-73],[17,-72]];
+  const rushes = [[-10,103],[12,101],[18,98],[-15,-89],[1,-73],[17,-72],[-21,107],[4,107],[28,98],[40,79],[-46,63],[-53,26],[45,-56],[-27,-101],[13,-104]];
   const stems = new THREE.Color('#7b7b43');
   for(const [ox,oz] of rushes){
     for(let i=0;i<9;i++){
@@ -291,6 +291,8 @@ export function buildLakeLife(scene) {
     [30,-24,20,18,3.1,2,6], [-10,-58,22,18,1.55,1,10], [12,-85,19,11,2.35,0,7],
     [1,16,15,20,9,2,7], [-9,-16,14,19,16,1,9], [8,-12,8,15,26,2,6],
     [4,90,8,7,1.6,1,12], [11,-70,7,7,6.7,2,7], [9,-87,1.65,5.5,8.7,0,6],
+    [-36,62,9,13,2.4,0,9], [27,68,12,9,2.7,1,12], [43,24,10,14,4.4,2,9],
+    [-43,-14,12,19,4.6,1,12], [17,-53,11,14,7.7,0,10], [29,-93,13,9,3.4,2,8],
     [143,-759,17,12,4,3,9], [155,-781,18,15,5,4,14], [122,-786,19,16,4.7,5,12],
     [176,-798,13,18,7.0,4,10], [127,-810,18,13,8.5,3,10], [170,-830,20,13,13,5,10],
     [-99,-808,21,15,6,4,11], [-123,-846,19,16,10,5,12], [-157,-859,23,17,16,3,11],

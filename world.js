@@ -2,17 +2,17 @@ import * as THREE from 'three';
 import { worldHour } from './daylight.js';
 import { buildCoast } from './coast.js?v=2';
 import { displayInfo } from './graphics.js';
-import { buildCamp } from './camp-scene.js?v=3';
+import { buildCamp } from './camp-scene.js?v=4';
 import { campHeight } from './camp-ground.js';
-import { survival } from './survival.js?v=2';
+import { survival } from './survival.js?v=3';
 import { buildCaves, caveCutUniforms, caveCutGLSL, caveCutouts } from './caves.js?v=5';
-import { buildLakeLife } from './lake-life.js?v=8';
+import { buildLakeLife } from './lake-life.js?v=9';
 import { butterflies, seeds } from './atmosphere.js';
 import { balsamroot, lupine, paintbrush } from './flowers.js?v=3';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { Reflector } from './vendor/Reflector.js';
 import { mergeVertices } from './vendor/BufferGeometryUtils.js';
-import { bounds, start, landmarks, heightAt, noise, trailDistance, coastTrailDistance, coastShore, lakeLevel, isCoast, caveGround } from './world-data.js?v=6';
+import { bounds, start, landmarks, heightAt, noise, trailDistance, coastTrailDistance, coastShore, lakeLevel, isCoast, caveGround } from './world-data.js?v=7';
 
 const { left, right, north, south } = bounds;
 const waterLevel = lakeLevel;
@@ -746,9 +746,9 @@ function markers(scene) {
 async function fauna(scene, camera) {
   const loader = new GLTFLoader();
   const [moose, horse, trailHorse] = await Promise.all([
-    loader.loadAsync(new URL('./assets/models/moose.glb?v=4', import.meta.url).href),
-    loader.loadAsync(new URL('./assets/models/horse.glb?v=3', import.meta.url).href),
-    loader.loadAsync(new URL('./assets/models/juniper.glb', import.meta.url).href)
+    loader.loadAsync(new URL('./assets/models/moose.glb?v=5', import.meta.url).href),
+    loader.loadAsync(new URL('./assets/models/horse.glb?v=4', import.meta.url).href),
+    loader.loadAsync(new URL('./assets/models/juniper.glb?v=2', import.meta.url).href)
   ]);
   const wildlife = moose.scene;
   const companion = wildlife.clone();
@@ -756,7 +756,9 @@ async function fauna(scene, camera) {
     const antlers = companion.getObjectByName(name);
     if (antlers) antlers.visible = false;
   });
-  companion.scale.setScalar(.87);
+  companion.scale.set(.84,.90,.91);
+  const femaleDewlap=companion.getObjectByName('Dewlap');
+  if (femaleDewlap) femaleDewlap.scale.y*=.58;
   const companionGait = new THREE.AnimationMixer(companion);
   const companionWalk = companionGait.clipAction(moose.animations[0]).play();
   companionWalk.paused = true;
@@ -769,7 +771,11 @@ async function fauna(scene, camera) {
   const gait = new THREE.AnimationMixer(wildlife);
   const ears = new THREE.AnimationMixer(mount);
   const hair = [mount.getObjectByName('Mane'), mount.getObjectByName('Forelock')];
-  gait.clipAction(moose.animations[0]).play();
+  const bullWalk=gait.clipAction(moose.animations[0]).play();
+  const bullHead=wildlife.getObjectByName('MooseHead');
+  const cowHead=companion.getObjectByName('MooseHead');
+  const juniperTail=juniper.getObjectByName('JuniperTail');
+  const juniperMane=juniper.getObjectByName('JuniperMane');
   ears.clipAction(horse.animations[0]).play();
   mount.scale.setScalar(.92);
   mount.traverse(object => object.layers.set(1));
@@ -777,7 +783,7 @@ async function fauna(scene, camera) {
   scene.add(wildlife);
   camera.layers.enable(1);
   camera.add(mount);
-  return { wildlife, mount, gait, ears, hair, companion, companionGait, companionWalk, juniper, fitted, idle };
+  return { wildlife, mount, gait, ears, hair, companion, companionGait, companionWalk, juniper, fitted, idle, bullWalk, bullHead, cowHead, juniperTail, juniperMane };
 }
 
 export async function createWorld(host, graphics) {
@@ -846,7 +852,7 @@ export async function createWorld(host, graphics) {
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   markers(scene);
   const visibleCamp = buildCamp(scene);
-  const { wildlife, mount, gait: walkCycle, ears, hair, companion, companionGait, companionWalk, juniper, fitted, idle } = await fauna(scene, camera);
+  const { wildlife, mount, gait: walkCycle, ears, hair, companion, companionGait, companionWalk, juniper, fitted, idle, bullWalk, bullHead, cowHead, juniperTail, juniperMane } = await fauna(scene, camera);
   const airFog = new THREE.Color(), waterFog = colorOf('#448ea2'), waterHorizon = colorOf('#307d9a');
   const seaFog = colorOf('#3087aa'), seaDeep = colorOf('#245483');
   const deepFog = colorOf('#285c7f'), deepHorizon = colorOf('#1b4466'), waterBackground = new THREE.Color();
@@ -937,12 +943,17 @@ export async function createWorld(host, graphics) {
       });
     }
     visibleCamp(time);
-    const { horse, moose } = player.animals;
+    const { horse, moose, bull } = player.animals;
     juniper.visible = !player.mounted;
     juniper.position.set(horse.x, heightAt(horse.x,horse.z) - .045, horse.z);
     juniper.rotation.y = horse.yaw;
     fitted.visible = survival.tacked;
-    if (juniper.visible) idle.update(dt);
+    if (juniper.visible) {
+      idle.update(dt);
+      const sway=time*(reducedMotion.matches?.36:1);
+      juniperTail.rotation.z=Math.sin(sway*1.65)*.16 + Math.sin(sway*3.2)*.065;
+      juniperMane.rotation.z=Math.sin(sway*2.14)*.055;
+    }
     companion.position.set(moose.x, heightAt(moose.x,moose.z) - .065, moose.z);
     companion.rotation.y = moose.yaw;
     if (moose.moving) {
@@ -953,16 +964,25 @@ export async function createWorld(host, graphics) {
       companionWalk.paused = true;
       companionGait.update(0);
     }
-    const phase = time * .126;
-    const x = -83 + Math.cos(phase) * 9, z = 68 + Math.sin(phase) * 6.8;
-    const floor = Math.max(-.31, heightAt(x, z));
-    wildlife.position.set(x, floor - .052 + Math.sin(time * 7.2) * .024, z);
-    const facing = Math.atan2(-Math.sin(phase) * 9, Math.cos(phase) * 6.8);
-    const uphill = heightAt(x + Math.sin(facing) * .7, z + Math.cos(facing) * .7) - floor;
-    const crossSlope = heightAt(x + Math.cos(facing) * .55, z - Math.sin(facing) * .55) - floor;
-    wildlife.rotation.set(THREE.MathUtils.clamp(-uphill * .49, -.19, .19), facing,
-      THREE.MathUtils.clamp(crossSlope * .38, -.15, .15), 'YXZ');
-    walkCycle.update(dt * (reducedMotion.matches ? .58 : 1));
+    if (!moose.moving) {
+      cowHead.rotation.set(Math.sin(time*.81)*.055,Math.sin(time*.46)*.15,0);
+    }
+    const bullFloor=heightAt(bull.x,bull.z);
+    const facing=bull.yaw;
+    const slope=heightAt(bull.x+Math.sin(facing)*.7,bull.z+Math.cos(facing)*.7)-bullFloor;
+    const crossSlope=heightAt(bull.x+Math.cos(facing)*.63,bull.z-Math.sin(facing)*.63)-bullFloor;
+    wildlife.position.set(bull.x,bullFloor+(bull.moving ? Math.sin(time*(bull.chasing?14:7))*.027 : 0),bull.z);
+    wildlife.rotation.set(THREE.MathUtils.clamp(-slope*.45,-.19,.19),facing,
+      THREE.MathUtils.clamp(crossSlope*.36,-.14,.14),'YXZ');
+    bullWalk.paused=!bull.moving;
+    if(bull.moving) {
+      walkCycle.update(dt*(bull.chasing?2.45:1.15)*(reducedMotion.matches?.65:1));
+      if(bull.chasing) bullHead.rotation.x+=.28;
+    } else {
+      bullWalk.time=0;
+      walkCycle.update(0);
+      bullHead.rotation.set(Math.sin(time*1.12)*.067,Math.sin(time*.49)*.18,0);
+    }
     const daylight=lightWorld(time);
     dome.position.copy(camera.position);
     const cycle = time % 82;

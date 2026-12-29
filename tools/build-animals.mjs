@@ -28,7 +28,7 @@ function piece(parent, geometry, hex, x, y, z, sx = 1, sy = 1, sz = 1) {
 const TAU = Math.PI * 2;
 const vector = values => new THREE.Vector3(...values);
 const axisX = new THREE.Vector3(1, 0, 0);
-const coatMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .67 });
+const coatMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .74 });
 
 function loft(parent, rings, baseHex, lightHex, detail = 20) {
   const positions = [], colors = [], indices = [];
@@ -89,7 +89,10 @@ function moose() {
     [0,-.033,1.02,.155,.115],[0,-.038,1.075,.027,.052]
   ], '#35231e', '#785848');
   piece(head,ball,'#47302a',0,-.135,.70,.178,.12,.305).rotation.x=-.06;
-  piece(head,ball,'#44342b',0,-.28,.15,.109,.275,.12).rotation.x=-.34;
+  const dewlap=piece(head,ball,'#44342b',0,-.28,.15,.109,.275,.12);
+  dewlap.name='Dewlap';
+  dewlap.rotation.x=-.34;
+  piece(head,ball,'#674a3e',0,-.079,1.025,.113,.046,.041);
   const tracks = [motion(head, [0,.45,.90,1.35,1.8], [0,.039,-.018,.024,0], 'X')];
   for (const side of [-1,1]) {
     const ear = piece(head,ball,'#57463a',side*.27,.40,.19,.244,.085,.058);
@@ -98,6 +101,8 @@ function moose() {
     inside.rotation.copy(ear.rotation);
     piece(head,ball,'#211a18',side*.206,.247,.57,.026,.029,.042);
     piece(head,ball,'#786658',side*.195,.257,.545,.023,.006,.035);
+    piece(head,ball,'#b2997e',side*.226,.256,.576,.007,.008,.009);
+    piece(head,ball,'#453329',side*.145,-.097,.947,.018,.012,.084).rotation.y=side*.14;
     piece(head,ball,'#291d1b',side*.133,.010,1.013,.039,.021,.057).rotation.y=side*.32;
 
     const antlers = new THREE.Group();
@@ -225,6 +230,7 @@ function horse() {
   }
   for (const side of [-1, 1]) {
     piece(group,ball,'#291e1b',side*.118,-.398,-1.17,.018,.023,.033);
+    piece(group,ball,'#9d7352',side*.134,-.391,-1.18,.004,.005,.006);
     piece(group,ball,'#4c3229',side*.061,-.537,-1.451,.022,.012,.038).rotation.x=-.3;
     const ear = new THREE.Group();
     ear.name = side < 0 ? 'LeftEar' : 'RightEar';
@@ -274,7 +280,9 @@ function trailHorse() {
     const ear=piece(head,ball,base,side*.092,.286,.054,.049,.146,.036);
     ear.rotation.z=-side*.23;
     piece(head,ball,'#36281f',side*.119,.303,.071,.024,.075,.015).rotation.z=-side*.23;
-    piece(head,ball,'#211b17',side*.125,.094,.222,.030,.025,.031);
+    piece(head,ball,'#9d6545',side*.126,.096,.221,.026,.030,.043);
+    piece(head,ball,'#251c17',side*.138,.094,.222,.019,.020,.031);
+    piece(head,ball,'#e0b493',side*.153,.102,.232,.005,.006,.006);
     piece(head,ball,'#382b22',side*.068,-.112,.497,.021,.015,.020);
     for (const front of [false,true]){
       const z=front?.56:-.77,x=side*.248;
@@ -286,14 +294,22 @@ function trailHorse() {
       piece(group,ball,'#3d332a',x,.091,ankle[2]+.034,.078,.086,.096);
     }
   }
-  for(let i=0;i<21;i++){
-    const p=i/20, y=2.10-p*.54, z=.73-p*.53;
-    const strand=piece(group,ball,i%3?'#483026':'#583b2d',.016+Math.sin(i*2.4)*.024,y,z,.056,.20,.061);
+  const mane=new THREE.Group();
+  mane.name='JuniperMane';
+  mane.position.set(0,1.75,.49);
+  group.add(mane);
+  for(let i=0;i<48;i++){
+    const p=i/47, y=2.10-p*.54, z=.73-p*.53;
+    const strand=piece(mane,ball,i%3?'#483026':'#704a35',.029+Math.sin(i*2.4)*.047,y-1.75,z-.49,.036,.16+Math.sin(i*1.9)*.043,.046);
     strand.rotation.set(-.64,0,.24+Math.sin(i)*.13);
   }
-  for(let i=0;i<19;i++){
+  const tailRoot=new THREE.Group();
+  tailRoot.name='JuniperTail';
+  tailRoot.position.set(0,1.28,-1.06);
+  group.add(tailRoot);
+  for(let i=0;i<35;i++){
     const angle=i*2.4;
-    const tail=piece(group,ball,i%3?'#483229':'#583b2d',Math.cos(angle)*.057,.97-Math.sin(i)*.071,-1.118+Math.sin(angle)*.047,.025,.388,.036);
+    const tail=piece(tailRoot,ball,i%3?'#483229':'#684633',Math.cos(angle)*.063,-.34-Math.sin(i)*.081,-.059+Math.sin(angle)*.052,.019,.392,.027);
     tail.rotation.x=.30+Math.sin(i)*.24;
   }
 

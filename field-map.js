@@ -1,4 +1,4 @@
-import { heightAt, noise, trail, landmarks, mapBounds, caves, coastTrail, destinations, shoreSpots } from './world-data.js?v=6';
+import { heightAt, noise, trail, landmarks, mapBounds, caves, coastTrail, destinations, shoreSpots } from './world-data.js?v=7';
 
 const backgrounds = new Map();
 const water = [.21, .34, .34];

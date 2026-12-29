@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { coastTrail, coastShore, heightAt, lakeLevel, noise, reefGardens } from './world-data.js?v=6';
+import { coastTrail, coastShore, heightAt, lakeLevel, noise, reefGardens } from './world-data.js?v=7';
 import { mergeGeometries } from './vendor/BufferGeometryUtils.js';
 
 function branch(pieces, a, b, start, end) {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { caveFloor, caveGround, caves, caveWidth, grotto, noise } from './world-data.js?v=6';
+import { caveFloor, caveGround, caves, caveWidth, grotto, noise } from './world-data.js?v=7';
 import { buildCavePool } from './cave-pool.js';
 import { mergeVertices } from './vendor/BufferGeometryUtils.js';
 
