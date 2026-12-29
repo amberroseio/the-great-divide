@@ -1,17 +1,18 @@
 import * as THREE from 'three';
-import { buildCoast } from './coast.js';
+import { worldHour } from './daylight.js';
+import { buildCoast } from './coast.js?v=2';
 import { displayInfo } from './graphics.js';
-import { buildCamp } from './camp-scene.js?v=2';
+import { buildCamp } from './camp-scene.js?v=3';
 import { campHeight } from './camp-ground.js';
-import { survival } from './survival.js';
+import { survival } from './survival.js?v=2';
 import { buildCaves, caveCutUniforms, caveCutGLSL, caveCutouts } from './caves.js?v=5';
-import { buildLakeLife } from './lake-life.js?v=7';
+import { buildLakeLife } from './lake-life.js?v=8';
 import { butterflies, seeds } from './atmosphere.js';
 import { balsamroot, lupine, paintbrush } from './flowers.js?v=3';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { Reflector } from './vendor/Reflector.js';
 import { mergeVertices } from './vendor/BufferGeometryUtils.js';
-import { bounds, start, landmarks, heightAt, noise, trailDistance, coastTrailDistance, lakeLevel, isCoast, caveGround } from './world-data.js?v=5';
+import { bounds, start, landmarks, heightAt, noise, trailDistance, coastTrailDistance, coastShore, lakeLevel, isCoast, caveGround } from './world-data.js?v=6';
 
 const { left, right, north, south } = bounds;
 const waterLevel = lakeLevel;
@@ -90,10 +91,10 @@ function meadowCover(x, z) {
   return 1 - THREE.MathUtils.smoothstep(edge + (noise(x * .095, z * .095) - .5) * .25, .66, 1.10);
 }
 
-function terrain(from, to, segments) {
-  const geometry = new THREE.PlaneGeometry(right - left, to - from, 430, segments);
+function terrain(from, to, segments, west=left, east=right, columns=430) {
+  const geometry = new THREE.PlaneGeometry(east - west, to - from, columns, segments);
   geometry.rotateX(-Math.PI / 2);
-  geometry.translate((left + right) / 2, 0, (from + to) / 2);
+  geometry.translate((west + east) / 2, 0, (from + to) / 2);
   const position = geometry.attributes.position;
   const colors = new Float32Array(position.count * 3);
   const grass = colorOf('#6a7941'), dry = colorOf('#a59a59'), dark = colorOf('#344836');
@@ -103,6 +104,7 @@ function terrain(from, to, segments) {
   const fieldColor = new THREE.Color();
   const bank = colorOf('#a49368'), dirt = colorOf('#9f805d'), deep = colorOf('#556970');
   const sand = colorOf('#b1a98b'), lakeSilt = colorOf('#8b876c');
+  const beach = colorOf('#c2ad87'), shingle = colorOf('#7f8277');
   for (let i = 0; i < position.count; i++) {
     const x = position.getX(i), z = position.getZ(i);
     const y = heightAt(x, z);
@@ -111,6 +113,12 @@ function terrain(from, to, segments) {
     const detail = noise(x * .28, z * .28);
     color.copy(grass).lerp(dry, broad).lerp(dark, Math.max(0, .72 - broad) * .9);
     if (y < 3.5) color.lerp(bank, THREE.MathUtils.clamp((3.5 - y) / 3.5, 0, 1));
+    if (z < -690 && y >= 0) {
+      const distance = z-coastShore(x);
+      const beachCover = 1-THREE.MathUtils.smoothstep(distance,6+broad*8,27+broad*15);
+      const gravel = THREE.MathUtils.smoothstep(detail+broad*.4,.42,.94);
+      color.lerp(fieldColor.copy(beach).lerp(shingle,gravel*.68),beachCover);
+    }
     if (y < 0) {
       const depth = THREE.MathUtils.smoothstep(-y, 5, 33);
       const deposit = noise(x*.10 + 17,z*.093);
@@ -164,6 +172,7 @@ function sky() {
       cloud: { value: colorOf('#f7b5bd') },
       glow: { value: colorOf('#ffd27b') },
       haze: { value: 0 },
+      darkness: { value: 0 },
       sunDirection: { value: new THREE.Vector3(-.44, .175, .88).normalize() }
     },
     vertexShader: `
@@ -175,7 +184,7 @@ function sky() {
     `,
     fragmentShader: `
       uniform vec3 top, horizon, blush, cloud, glow, sunDirection;
-      uniform float haze;
+      uniform float haze, darkness;
       varying vec3 vDirection;
       float rand(vec2 p) { return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453123); }
       float n(vec2 p) {
@@ -188,7 +197,7 @@ function sky() {
         vec3 c = mix(horizon, blush, smoothstep(-.035,.16,v.y));
         c = mix(c, top, smoothstep(.075,.46,elevation));
         float sunlight = max(dot(v, sunDirection), 0.);
-        float light = max(dot(v, normalize(vec3(-.73,.15,-.52))),0.);
+        float light = max(dot(v,normalize(vec3(sunDirection.x,.14,sunDirection.z))),0.);
         c = mix(c, glow, pow(light,12.) * .34);
         vec2 p = v.xz * (3.8 / (max(.05,v.y) + .38)) + vec2(-5.,9.3);
         float billows = n(p)*.55 + n(p*2.21)*.24 + n(p*4.56)*.13 + n(p*10.8)*.06;
@@ -204,9 +213,15 @@ function sky() {
         float bow = smoothstep(-.08,.24,band) * (1. - smoothstep(.71,1.14,band));
         float rain = smoothstep(.22,.72, n(v.xz * 4.1 + vec2(5.7, 1.9)));
         float strength = (.145 + haze * .098) * (.45 + rain * .55);
-        c = mix(c, prismatic, bow * strength * smoothstep(.05,.35,v.y) * (1. - coverage * .76));
+        c = mix(c, prismatic, bow * strength * (1.-darkness) * smoothstep(.05,.35,v.y) * (1. - coverage * .76));
         c = mix(c, mix(blush, horizon, .42), haze * .26 * (1. - smoothstep(.06,.53,v.y)));
-        c += glow * (pow(sunlight, 1700.) * 1.13 + pow(sunlight, 55.) * .13 + pow(light, 40.) * .035);
+        c += glow * (pow(sunlight, 1700.) * 1.13 + pow(sunlight, 55.) * .13 + pow(light, 40.) * .035) * (1.-darkness);
+        vec2 starGrid = vec2(atan(v.z,v.x)*120., v.y*220.);
+        vec2 cell = floor(starGrid);
+        float star = (1.-smoothstep(.025,.16,length(fract(starGrid)-vec2(.3+.4*rand(cell+8.),.3+.4*rand(cell-11.)))));
+        c += vec3(.63,.76,1.) * star * step(.978,rand(cell)) * darkness * (1.-coverage*.86) * smoothstep(.06,.27,v.y);
+        float moon = max(0., dot(v,normalize(vec3(.45,.39,-.71))));
+        c += vec3(.60,.71,.90) * (smoothstep(.99987,.99992,moon)*.76 + pow(moon,420.)*.13) * darkness * (1.-coverage*.66);
         gl_FragColor = vec4(c,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -242,6 +257,8 @@ function water(quality) {
       ...Reflector.ReflectorShader.uniforms,
       time: { value: 0 },
       haze: { value: 0 },
+      light: { value: 1 },
+      sunDirection: { value: new THREE.Vector3() },
       tint: { value: colorOf('#246367') },
       shallow: { value: colorOf('#64998c') },
       lakeDepth: { value: shoreline() }
@@ -251,7 +268,8 @@ function water(quality) {
       .replace('vUv =', 'worldPoint = (modelMatrix * vec4(position, 1.0)).xyz; vUv ='),
     fragmentShader: `
       uniform sampler2D tDiffuse;
-      uniform float time, haze;
+      uniform float time, haze, light;
+      uniform vec3 sunDirection;
       uniform vec3 tint, shallow;
       uniform sampler2D lakeDepth;
       varying vec4 vUv;
@@ -266,15 +284,15 @@ function water(quality) {
           sin(p.y*.91 + p.x*.31 + time*1.05) + crest*.37);
         vec2 uv = vUv.xy / vUv.w + ripple * (.00034 + grazing*.00075);
         vec3 reflected = texture2D(tDiffuse, clamp(uv, .001, .999)).rgb;
-        vec3 body = mix(shallow, tint, smoothstep(0., .65, d));
+        vec3 body = mix(shallow, tint, smoothstep(0., .65, d)) * (.22 + .78 * light);
         vec3 waterColor = mix(body, reflected, (.28 + .60 * grazing) * smoothstep(-.035,.23,d));
         vec3 normal = normalize(vec3(ripple.x*.025, 1., ripple.y*.019));
-        float specular = pow(max(dot(normalize(eye + normalize(vec3(-.72,.33,.5))), normal), 0.), 140.);
-        waterColor += vec3(1.,.79,.53) * specular * (.23 + grazing*.28);
-        waterColor += shallow * max(0., crest) * .035;
+        float specular = pow(max(dot(normalize(eye + sunDirection), normal), 0.), 140.);
+        waterColor += vec3(1.,.79,.53) * specular * (.23 + grazing*.28) * light;
+        waterColor += shallow * max(0., crest) * .035 * light;
         float stream = sin(p.y*.065 - time*.18 + sin(p.x*.072 + time*.085)*.85);
         float veil = smoothstep(8.,145.,distance(cameraPosition,worldPoint)) * haze * (.81 + stream*.19);
-        waterColor = mix(waterColor, vec3(.53,.49,.54), veil * .48);
+        waterColor = mix(waterColor, vec3(.53,.49,.54), veil * .48 * light);
         gl_FragColor = vec4(waterColor, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -791,7 +809,8 @@ export async function createWorld(host, graphics) {
   scene.add(camera);
   const dome = sky();
   scene.add(dome);
-  scene.add(new THREE.HemisphereLight('#dbe8ff', '#8b695b', 1.52));
+  const ambient = new THREE.HemisphereLight('#dbe8ff', '#8b695b', 1.52);
+  scene.add(ambient);
   const sun = new THREE.DirectionalLight('#ffc588', 2.35);
   sun.position.set(-245, 190, 100);
   sun.target.position.set(0, 0, -55);
@@ -807,6 +826,13 @@ export async function createWorld(host, graphics) {
   sun.shadow.bias = -.00008;
   scene.add(sun, sun.target);
   scene.add(terrain(-545,south,405), terrain(north,-545,185));
+  const distanceTerrain = [
+    terrain(north,-545,185,-1080,left,52), terrain(-545,south,405,-1080,left,52),
+    terrain(north,-545,185,right,1080,52), terrain(-545,south,405,right,1080,52),
+    terrain(south,880,62,-1080,1080,184)
+  ];
+  for (const backdrop of distanceTerrain) backdrop.castShadow=false;
+  scene.add(...distanceTerrain);
   const reflections = water(quality);
   const lake = reflections.mesh;
   scene.add(lake);
@@ -821,9 +847,42 @@ export async function createWorld(host, graphics) {
   markers(scene);
   const visibleCamp = buildCamp(scene);
   const { wildlife, mount, gait: walkCycle, ears, hair, companion, companionGait, companionWalk, juniper, fitted, idle } = await fauna(scene, camera);
-  const airFog = colorOf('#d9babb'), waterFog = colorOf('#448ea2'), waterHorizon = colorOf('#307d9a');
+  const airFog = new THREE.Color(), waterFog = colorOf('#448ea2'), waterHorizon = colorOf('#307d9a');
   const seaFog = colorOf('#3087aa'), seaDeep = colorOf('#245483');
   const deepFog = colorOf('#285c7f'), deepHorizon = colorOf('#1b4466'), waterBackground = new THREE.Color();
+  const lighting = [
+    { top:'#083057', horizon:'#243153', blush:'#51436a', cloud:'#333960', glow:'#879ed4', air:'#273a59', ambient:'#9ebdf8', sun:'#a3bbed' },
+    { top:'#72bce9', horizon:'#f6c584', blush:'#eca2ad', cloud:'#f7b5bd', glow:'#ffd27b', air:'#d9babb', ambient:'#dbe8ff', sun:'#ffc588' },
+    { top:'#6fbae9', horizon:'#dbe6dc', blush:'#c3def0', cloud:'#edf6ff', glow:'#fff0bb', air:'#d6e2e7', ambient:'#e3eeff', sun:'#fff0da' }
+  ].map(palette=>Object.fromEntries(Object.entries(palette).map(([key,hex])=>[key,colorOf(hex)])));
+  const sunlight = new THREE.Vector3();
+  const moonlight = new THREE.Vector3(.45,.39,-.71).normalize();
+  let lastShadowAngle = Infinity;
+  function lightWorld(time) {
+    const angle = (worldHour(time)-12)*Math.PI/12;
+    const height = Math.cos(angle)*.83;
+    const daylight = THREE.MathUtils.smoothstep(height,-.19,.34);
+    const dawn = THREE.MathUtils.smoothstep(height,-.22,.04);
+    const highSun = THREE.MathUtils.smoothstep(height,.24,.66);
+    const blend = (color,key) => color.copy(lighting[0][key]).lerp(lighting[1][key],dawn).lerp(lighting[2][key],highSun);
+    const uniforms=dome.material.uniforms;
+    for (const key of ['top','horizon','blush','cloud','glow']) blend(uniforms[key].value,key);
+    blend(airFog,'air');
+    blend(ambient.color,'ambient');
+    blend(sun.color,'sun');
+    uniforms.darkness.value=1-dawn;
+    sunlight.set(-Math.sin(angle),height,.31).normalize();
+    uniforms.sunDirection.value.copy(sunlight);
+    ambient.intensity=mix(.37,1.52,daylight);
+    sun.intensity=mix(.22,2.35,daylight);
+    const shadowAngle=Math.round(angle*45);
+    if (lastShadowAngle!==shadowAngle) {
+      lastShadowAngle=shadowAngle;
+      sun.position.copy(sunlight).lerp(moonlight,1-dawn).multiplyScalar(320).add(sun.target.position);
+      renderer.shadowMap.needsUpdate=true;
+    }
+    return daylight;
+  }
   host.replaceChildren(renderer.domElement);
   const target = new THREE.Vector3();
   let viewHeight = 0;
@@ -904,6 +963,8 @@ export async function createWorld(host, graphics) {
     wildlife.rotation.set(THREE.MathUtils.clamp(-uphill * .49, -.19, .19), facing,
       THREE.MathUtils.clamp(crossSlope * .38, -.15, .15), 'YXZ');
     walkCycle.update(dt * (reducedMotion.matches ? .58 : 1));
+    const daylight=lightWorld(time);
+    dome.position.copy(camera.position);
     const cycle = time % 82;
     const haze = THREE.MathUtils.smoothstep(cycle, 20, 37) * (1 - THREE.MathUtils.smoothstep(cycle, 49, 68));
     const underwater = player.swimming && camera.position.y < waterLevel - .022;
@@ -913,16 +974,20 @@ export async function createWorld(host, graphics) {
     scene.fog.color.copy(underwater ? (atSea ? seaFog : waterFog) : airFog);
     if (underwater) scene.fog.color.lerp(atSea ? seaDeep : deepFog, lakeDepth);
     waterBackground.copy(atSea ? seaFog : waterHorizon).lerp(atSea ? seaDeep : deepHorizon, lakeDepth);
+    waterBackground.multiplyScalar(mix(.34,1,daylight));
+    if (underwater) scene.fog.color.multiplyScalar(mix(.34,1,daylight));
     dome.visible = !underwater;
     lake.visible = !underwater && player.z > -540;
-    swimLife(time, underwater, waterBackground, quality.id, player);
-    coastline(time, underwater, player.z);
-    waterLight.value = underwater ? (quality.id === 'low' ? 1.0 : 1.32) : 0;
+    swimLife(time, underwater, waterBackground, quality.id, player, daylight);
+    coastline(time, underwater, player.z, dome.material.uniforms.horizon.value, daylight, sunlight);
+    waterLight.value = underwater ? (quality.id === 'low' ? 1.0 : 1.32) * mix(.05,1,daylight) : 0;
     caveWater(player, time);
     groundTime.value = time;
     dome.material.uniforms.haze.value = haze;
     lake.material.uniforms.haze.value = haze;
     lake.material.uniforms.time.value = time;
+    lake.material.uniforms.light.value = daylight;
+    lake.material.uniforms.sunDirection.value.copy(sunlight);
     if (foliageQuality !== quality.id || Math.hypot(player.x-foliageX,player.z-foliageZ) > 1.75) {
       vegetation.adjust(player, quality);
       foliageX = player.x;

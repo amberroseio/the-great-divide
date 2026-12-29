@@ -8,6 +8,13 @@ export const supplies = {
   clay: { name: 'Lake clay', mark: '✦' },
   forage: { name: 'Sweet willow', mark: '⌁', note: 'Offer it to the horse and moose.' },
   roots: { name: 'Wild roots', mark: '✿' },
+  berries: { name: 'Wild strawberries', mark: '✿', food: 14 },
+  carrots: { name: 'Garden carrots', mark: '✿', food: 26 },
+  rod: { name: 'Fishing rod', mark: '⌁' },
+  trout: { name: 'Rainbow trout', mark: '≋', note: 'Cook it in the clay oven.' },
+  seaBass: { name: 'Sea bass', mark: '≋', note: 'Cook it in the clay oven.' },
+  cookedTrout: { name:'Cooked trout', mark:'≋', food:52 },
+  cookedBass: { name:'Cooked sea bass', mark:'≋', food:60 },
   pick: { name: 'Rock pick', mark: '⚒' },
   hatchet: { name: 'Hatchet', mark: '⚒' },
   shovel: { name: 'Clay spade', mark: '♠' },
@@ -27,6 +34,7 @@ export const camp = {
   oven: { id: 'oven', kind: 'oven', name: 'Clay oven', x: -27.4, z: 139, reach: 3.6 },
   hut: { id: 'hut', kind: 'rest', name: 'Clay-plastered hut', x: -34, z: 145.5, reach: 3.7 },
   cabin: { id: 'cabin', kind: 'rest', name: 'Log cabin', x: -32, z: 154.3, reach: 4 },
+  garden: { id:'garden', kind:'garden', name:'Camp garden', x:-11.7, z:149.5, reach:4.5 },
   horse: { id: 'horse', kind: 'horse', name: 'Juniper', x: -33.4, z: 115.2, reach: 3.7 },
   moose: { id: 'moose', kind: 'moose', name: 'Willow', x: -54.4, z: 96.4, reach: 4.6 }
 };
@@ -36,6 +44,7 @@ export const resourceKinds = {
   stone: { name: 'Fractured stone', action: 'Chip stone', skill: 'Strike the seam', tool: 'pick', quantity: 4 },
   fiber: { name: 'Cordage reeds', action: 'Strip reeds', skill: 'Pull the fibers free', quantity: 3 },
   forage: { name: 'Sweet willow', action: 'Gather willow', skill: 'Clip the young shoots', quantity: 3 },
+  berries: { name:'Wild strawberries', action:'Pick wild strawberries', skill:'Pick the ripe berries without bruising them', quantity:2 },
   roots: { name: 'Wild roots', action: 'Gather roots', skill: 'Loosen the soil', quantity: 3 },
   clay: { name: 'Lakebed clay', action: 'Dig lake clay', skill: 'Lift the clay with the spade', tool: 'shovel', quantity: 5 },
   leather: { name: 'Abandoned tack', action: 'Salvage leather', skill: 'Untie the leather rolls', quantity: 3 }
@@ -46,6 +55,7 @@ const deposits = {
   stone: [[-13,149],[-37,124],[-56,105],[-91,73],[-83,-65],[65,-155],[129,-129]],
   fiber: [[-10,117],[2,116],[-38,106],[-64,77],[57,-43],[-32,-124]],
   forage: [[-31,115],[-50,103],[-59,87],[-98,33],[75,-68],[-41,-129]],
+  berries: [[-3,126],[-32,119],[-59,91],[-114,8]],
   roots: [[-31,122],[-9,126],[-59,103],[-109,30],[-117,-11]],
   clay: [[-9,105],[7,102],[21,101],[-40,74],[-55,33],[19,-105]],
   leather: [[-39,107]]
@@ -87,6 +97,7 @@ const construction = {
 };
 
 export const recipes = [
+  { id:'rod', name:'Fishing rod', station:'bench', costs:{wood:2,fiber:2}, note:'Bind reed cordage to a springy branch for shore fishing.' },
   { id: 'fire', name: 'Campfire', station: 'bench', note: 'Lay a stone-ring fire at the mouth of the rock refuge.' },
   { id: 'pick', name: 'Rock pick', station: 'bench', costs: { wood: 2, iron: 1 }, note: 'Mount the salvaged iron wedge on a hardwood handle.' },
   { id: 'shelter', name: 'Brush shelter', station: 'bench', requires: 'fire', note: 'A lashed frame and a weather-shedding brush roof.' },
@@ -98,6 +109,8 @@ export const recipes = [
   { id: 'hut', name: 'Clay-plastered hut', station: 'bench', requires: 'shelter', note: 'Woven timber walls sealed with clay and reed fiber.' },
   { id: 'cabin', name: 'Log cabin', station: 'bench', requires: 'hut', note: 'A six-stage winter home with a stone footing and a fired-brick chimney.' },
   { id: 'meal', name: 'Roasted roots', station: 'oven', costs: { roots: 2, wood: 1 }, note: 'Roast roots in the clay oven for a filling trail meal.', repeat: true },
+  { id:'cookedTrout', name:'Cooked trout', station:'oven', costs:{trout:1,wood:1}, repeat:true, note:'Roast a lake trout.' },
+  { id:'cookedBass', name:'Cooked sea bass', station:'oven', costs:{seaBass:1,wood:1}, repeat:true, note:'Roast a sea bass from Tideglass Bay.' },
   { id: 'brick', name: 'Fired bricks', station: 'oven', costs: { clay: 3, wood: 1 }, quantity: 2, note: 'Fire two dry clay bricks for the cabin chimney.', repeat: true }
 ].map(recipe => ({ ...recipe, steps: construction[recipe.id] || null }));
 export const recipeById = Object.fromEntries(recipes.map(recipe => [recipe.id, recipe]));
@@ -105,7 +118,7 @@ export const recipeById = Object.fromEntries(recipes.map(recipe => [recipe.id, r
 const saveKey = 'great-divide-survival-v1';
 export const survival = {
   inventory: {}, built: {}, plans: {}, salvaged: false, sheltered: false, occupied: false, horseTrust: 0, mooseTrust: 0, tacked: false,
-  rode: false, milked: false, broughtMoose: false, energy: 100
+  rode: false, milked: false, broughtMoose: false, energy: 100, garden:{ stage:0, readyAt:0 }
 };
 export function loadSurvival() {
   try {
@@ -124,7 +137,10 @@ export function loadSurvival() {
     for (const key of ['horseTrust', 'mooseTrust']) {
       if ([0,1,2].includes(saved?.[key])) survival[key] = saved[key];
     }
-    if (Number.isFinite(saved?.energy)) survival.energy = Math.max(5, Math.min(100, saved.energy));
+    if ([1,2].includes(saved?.garden?.stage)) {
+      survival.garden={ stage:saved.garden.stage, readyAt:Number.isFinite(saved.garden.readyAt) ? saved.garden.readyAt : 0 };
+    }
+    if (Number.isFinite(saved?.energy)) survival.energy = Math.max(0, Math.min(100, saved.energy));
   } catch {
     // A fresh camp is playable when local storage is unavailable.
   }

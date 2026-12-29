@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#151916">
   <title>The Great Divide — Rocky Mountain survival</title>
-  <link rel="stylesheet" href="./style.css?v=6">
+  <link rel="stylesheet" href="./style.css?v=7">
   <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
 </head>
 <body>
@@ -55,10 +55,10 @@
       <p id="work-feedback" role="status"></p>
       <div class="work-actions"><button class="primary" id="work-hit"><kbd>F</kbd> Time it</button><button class="text-button" id="work-cancel">Cancel</button></div>
     </section>
-    <div class="location-label"><i></i><div id="region-label">WILLOW BASIN</div><span id="elevation-label">1,842 M</span></div>
+    <div class="location-label"><i></i><div id="region-label">WILLOW BASIN</div><span id="elevation-label">1,842 M</span><span id="time-label">5:10 PM</span></div>
     <div id="compass" class="compass" hidden><div id="compass-label">N</div><div class="ticks"></div><span aria-hidden="true">▾</span></div>
     <div id="climb-status" class="activity-note" hidden>Climbing</div>
-    <div id="swim-tip" class="activity-note" hidden><kbd>C</kbd> Dive <kbd>Space</kbd> Surface</div>
+    <div id="swim-tip" class="activity-note" hidden><kbd>C</kbd> Dive <kbd>Space</kbd> Surface <small hidden>Current toward shore</small></div>
     <div class="aim" id="aim" aria-hidden="true" hidden></div>
     <div class="waypoint" id="waypoint" hidden><span class="waypoint-marker" aria-hidden="true"></span><div class="waypoint-label"><strong></strong><small></small></div></div>
     <div class="toast" id="toast" role="status" hidden><div id="toast-type"></div><strong id="toast-title"></strong><p id="toast-copy"></p></div>
@@ -87,6 +87,6 @@
     <div class="panel-header"><div><div id="panel-kicker" class="eyebrow"></div><h2 id="panel-title"></h2></div><button id="close-panel" class="close" aria-label="Close panel">×</button></div>
     <div id="panel-body"></div>
   </dialog>
-  <script type="module" src="./game.js?v=15"></script>
+  <script type="module" src="./game.js?v=16"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { coastTrail, heightAt, lakeLevel, noise } from './world-data.js?v=5';
+import { coastTrail, coastShore, heightAt, lakeLevel, noise, reefGardens } from './world-data.js?v=6';
 import { mergeGeometries } from './vendor/BufferGeometryUtils.js';
 
 function branch(pieces, a, b, start, end) {
@@ -49,11 +49,7 @@ function coral(kind) {
 }
 
 function reef(scene) {
-  const gardens = [
-    [135,-755],[152,-770],[111,-777],[175,-786],[145,-801],
-    [90,-814],[188,-815],[127,-828],[210,-780],[110,-753],
-    [145,-780],[153,-789],[135,-791],[162,-799]
-  ];
+  const gardens = reefGardens;
   const palettes = [
     ['#ee986e','#c77469','#efb36e','#dd8983'],
     ['#b380b9','#80689c','#c68cba','#9c6893'],
@@ -66,7 +62,7 @@ function reef(scene) {
       const turn=j*2.399+i, radius=Math.sqrt((j+.5)/24)*(7+i%3*2);
       const x=centerX+Math.cos(turn)*radius,z=centerZ+Math.sin(turn)*radius;
       const y=heightAt(x,z);
-      if (y> -2.2 || y< -24) continue;
+      if (y> -1.9 || y< -32) continue;
       batches[(i+j)%3].push({x,y,z,turn,scale:.45+noise(i*1.3,j)*1.15});
     }
   }
@@ -113,7 +109,9 @@ function reef(scene) {
 
 function coastWater() {
   const material = new THREE.ShaderMaterial({
-    side:THREE.FrontSide, uniforms:{ time:{value:0} },
+    side:THREE.FrontSide, uniforms:{
+      time:{value:0}, horizon:{value:new THREE.Color()}, light:{value:1}, sunDirection:{value:new THREE.Vector3()}
+    },
     vertexShader:`
       varying vec3 point;
       void main() {
@@ -122,31 +120,38 @@ function coastWater() {
       }
     `,
     fragmentShader:`
-      uniform float time;
+      uniform float time, light;
+      uniform vec3 horizon, sunDirection;
       varying vec3 point;
       void main() {
         vec2 q=point.xz;
-        float s = sin(q.x*.88+q.y*.60+time*1.46) * .48 + sin(q.y*1.8-q.x*.32-time*1.2)*.22;
-        float c = cos(q.y*.83+q.x*.51+time*1.34)*.44;
+        float swell = sin(q.y*.39+sin(q.x*.092+q.y*.045)*1.4-time*1.35);
+        float crossWave = sin(q.x*.91+q.y*.61+time*1.46+sin(q.y*.18));
+        float detail = 1.-smoothstep(.09,1.25,length(fwidth(q)));
+        float s = swell*.37 + crossWave*.37 + sin(q.y*3.25-q.x*.82-time*2.2)*.20*detail;
+        float c = cos(q.y*.83+q.x*.51+time*1.34)*.44+swell*.22;
         vec3 normal=normalize(vec3(s*.087,1.,c*.087));
         vec3 eye=normalize(cameraPosition - point);
         float fresnel=pow(1.-max(0.,dot(normal,eye)),3.);
-        float shore=-750. + sin(q.x*.012)*22. + sin(q.x*.037)*8.;
+        float shore=-750. + sin(q.x*.012)*22. + sin(q.x*.037)*8. + sin(q.x*.006+1.4)*17.;
         float depth=shore-q.y;
         float shallow=1.-smoothstep(0.,53.,depth);
         vec3 sea=mix(vec3(.025,.146,.235),vec3(.105,.415,.41),shallow*.78);
         sea=mix(sea,vec3(.37,.57,.68),fresnel*.76);
-        float glint=pow(max(0.,dot(normal,normalize(eye+normalize(vec3(-.38,.21,.79))))),141.);
+        float glint=pow(max(0.,dot(normal,normalize(eye+sunDirection))),141.);
         float foam=(1.-smoothstep(.8,3.5,abs(depth-1.5+s*2.))) * smoothstep(.18,.57,s+c*.4);
         sea += vec3(1.,.83,.63)*glint*.50 + vec3(.55,.7,.69)*foam*.24;
+        sea *= 1. + swell*.065 + crossWave*.045*detail;
+        sea *= .19 + light*.81;
+        sea=mix(sea,horizon,smoothstep(260.,1540.,distance(cameraPosition,point)));
         gl_FragColor=vec4(sea,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
     `
   });
-  const water=new THREE.Mesh(new THREE.PlaneGeometry(2300,1370),material);
-  water.position.set(0,lakeLevel,-1333);
+  const water=new THREE.Mesh(new THREE.PlaneGeometry(5400,3200),material);
+  water.position.set(0,lakeLevel,-2248);
   water.rotation.x=-Math.PI/2;
   return water;
 }
@@ -168,13 +173,45 @@ function cairns(scene) {
   }
 }
 
+function shoreStones(scene) {
+  const geometry=new THREE.IcosahedronGeometry(1,2);
+  const vertices=geometry.attributes.position;
+  for(let i=0;i<vertices.count;i++){
+    const x=vertices.getX(i), y=vertices.getY(i), z=vertices.getZ(i);
+    const radius=.82+.29*noise(x*2.6+y,z*2.5);
+    vertices.setXYZ(i,x*radius,y*radius,z*radius);
+  }
+  const stones=new THREE.InstancedMesh(geometry,new THREE.MeshStandardMaterial({roughness:.92}),184);
+  const form=new THREE.Object3D();
+  const pale=new THREE.Color('#a49981'), dark=new THREE.Color('#656c68');
+  for(let i=0;i<stones.count;i++){
+    const x=(noise(i,33)-.5)*810;
+    const z=coastShore(x)+noise(i,17)*19;
+    const size=.23+noise(i,72)**3*1.85;
+    form.position.set(x,heightAt(x,z)+size*.04,z);
+    form.rotation.set(.18, i*2.399, .21);
+    form.scale.set(size*1.45,size*.58,size);
+    form.updateMatrix();
+    stones.setMatrixAt(i,form.matrix);
+    stones.setColorAt(i,pale.clone().lerp(dark,noise(i,44)));
+  }
+  scene.add(stones);
+  return stones;
+}
+
 export function buildCoast(scene) {
   const coral = reef(scene), sea = coastWater();
   scene.add(sea);
   cairns(scene);
-  return (time, underwater, playerZ) => {
+  const stones=shoreStones(scene);
+  return (time, underwater, playerZ, horizon, light, sunDirection) => {
     sea.visible = !underwater;
-    sea.material.uniforms.time.value=time;
+    const uniforms=sea.material.uniforms;
+    uniforms.time.value=time;
+    uniforms.horizon.value.copy(horizon);
+    uniforms.light.value=light;
+    uniforms.sunDirection.value.copy(sunDirection);
     coral.visible=underwater && playerZ < -600;
+    stones.visible=playerZ < -570;
   };
 }

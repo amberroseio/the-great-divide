@@ -27,6 +27,20 @@ export const destinations = [
   { id:'reef', name:'Coral Garden', x:145, z:-781, y:-6.5 }
 ];
 export const isCoast = z => z < coastBoundary;
+export const offshoreStart = -960;
+export const offshoreLimit = -1060;
+export const coastShore = x => -750 + Math.sin(x*.012)*22 + Math.sin(x*.037)*8 + Math.sin(x*.006+1.4)*17;
+export const shoreSpots = [
+  { id:'lake-fishing', kind:'fishing', name:'Willow Lake fishing bank', x:-15, z:112, reach:5.5, fish:'trout' },
+  { id:'sea-fishing', kind:'fishing', name:'Tideglass fishing bank', x:182, z:coastShore(182)+4, reach:5.5, fish:'seaBass' }
+];
+export const reefGardens = [
+  [135,-755],[152,-770],[111,-777],[175,-786],[145,-801],
+  [90,-814],[188,-815],[127,-828],[210,-780],[110,-753],
+  [145,-780],[153,-789],[135,-791],[162,-799],
+  [-95,-799],[-126,-827],[-155,-844],[-112,-865],
+  [265,-807],[294,-840],[323,-861],[278,-875]
+];
 
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 const hash = (x, y) => {
@@ -67,7 +81,26 @@ const peaks = [
   [-375, 92, 173, 180, 82], [371, 130, 184, 185, 95]
 ];
 
+function coastalHeight(x,z) {
+  const shoreline = coastShore(x);
+  const coastalDrop = z - shoreline;
+  const offshore = Math.max(0, -coastalDrop);
+  const reef = Math.exp(-(((x-145)/95)**2 + ((z+804)/52)**2));
+  const outerReef = Math.max(
+    Math.exp(-(((x+115)/84)**2 + ((z+833)/50)**2)),
+    Math.exp(-(((x-284)/84)**2 + ((z+844)/54)**2))
+  );
+  const covered = Math.max(reef, outerReef);
+  const seabed = -Math.min(105, offshore*(.47-covered*.35)) +
+    (noise(x*.036,z*.045)-.5)*Math.min(7,offshore*.21) +
+    Math.sin(x*.16+z*.07)*Math.min(1.9,offshore*.13)*covered;
+  return coastalDrop > 0
+    ? Math.min(33,coastalDrop*.37) + (noise(x*.032,z*.042)-.5)*Math.min(15,coastalDrop*.32)
+    : seabed;
+}
+
 export function heightAt(x, z) {
+  if (z <= -718) return coastalHeight(x,z);
   const lakeCenter = 7 + 12 * Math.sin(z * .025);
   const q = Math.hypot((x - lakeCenter) / 72, (z + 5) / 113) + (noise(x * .05, z * .05) - .5) * .13;
   const ripples = (noise(x * .045, z * .045) - .5) * 1.65;
@@ -88,19 +121,12 @@ export function heightAt(x, z) {
     (gullies * gullies - .44) * 15 +
     (noise(x * .313 - z * .076, z * .24) - .50) * 5.6
   );
-  const land = valley + rolls + peninsula + ridge * .88 + rockFaces;
+  const outerRidge = clamp((Math.abs(x)-365)/85,0,1) * (18+36*noise(x*.009,z*.014))
+    + clamp((z-211)/90,0,1) * (15+42*noise(x*.013,z*.012));
+  const land = valley + rolls + peninsula + ridge * .88 + rockFaces + outerRidge;
   if (z > -616) return land;
-  const shoreline = -750 + Math.sin(x * .012) * 22 + Math.sin(x * .037) * 8;
-  const coastalDrop = z - shoreline;
-  const offshore = Math.max(0, -coastalDrop);
-  const reef = Math.exp(-(((x-145)/95)**2 + ((z+804)/52)**2));
-  const seabed = Math.max(-43, coastalDrop * (.48 - reef * .33)) +
-    (noise(x*.036,z*.045)-.5) * Math.min(6, offshore*.20);
-  const coast = coastalDrop > 0
-    ? Math.min(33, coastalDrop*.39) + (noise(x*.032,z*.042)-.5)*Math.min(5,coastalDrop*.23)
-    : seabed;
   const t = clamp((-z - 616)/102,0,1);
-  return land + (coast-land) * t*t*(3-2*t);
+  return land + (coastalHeight(x,z)-land) * t*t*(3-2*t);
 }
 
 export const trailDistance = (x,z) => distanceToTrail(trail,x,z);

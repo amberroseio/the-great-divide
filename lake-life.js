@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { heightAt, lakeLevel, noise, isCoast, grotto, grottoOpening } from './world-data.js?v=5';
+import { heightAt, lakeLevel, noise, isCoast, grotto, grottoOpening } from './world-data.js?v=6';
 
 const TAU = Math.PI * 2;
 
@@ -292,7 +292,10 @@ export function buildLakeLife(scene) {
     [1,16,15,20,9,2,7], [-9,-16,14,19,16,1,9], [8,-12,8,15,26,2,6],
     [4,90,8,7,1.6,1,12], [11,-70,7,7,6.7,2,7], [9,-87,1.65,5.5,8.7,0,6],
     [143,-759,17,12,4,3,9], [155,-781,18,15,5,4,14], [122,-786,19,16,4.7,5,12],
-    [176,-798,13,18,7.0,4,10], [127,-810,18,13,8.5,3,10], [170,-830,20,13,13,5,10]
+    [176,-798,13,18,7.0,4,10], [127,-810,18,13,8.5,3,10], [170,-830,20,13,13,5,10],
+    [-99,-808,21,15,6,4,11], [-123,-846,19,16,10,5,12], [-157,-859,23,17,16,3,11],
+    [264,-815,21,14,6,3,11], [295,-845,20,15,12,4,13], [311,-874,22,17,19,5,12],
+    [4,-899,33,18,16,4,11], [166,-946,27,17,23,3,13]
   ];
   const fish = routes.flatMap(([x,z,rx,rz,depth,type,number],school)=>Array.from({length:number},(_,i)=>{
     const {group,tailFin} = makeFish(type);
@@ -305,7 +308,7 @@ export function buildLakeLife(scene) {
   const wash = {value:new THREE.Color('#2b797e')};
   const waterUnderside = new THREE.ShaderMaterial({
     side:THREE.BackSide, uniforms:{
-      time:{value:0}, wash
+      time:{value:0}, lightLevel:{value:1}, wash
     },
     vertexShader:`
       varying vec3 vLake;
@@ -314,7 +317,7 @@ export function buildLakeLife(scene) {
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
       }`,
     fragmentShader:`
-      uniform float time;
+      uniform float time, lightLevel;
       uniform vec3 wash;
       varying vec3 vLake;
       void main(){
@@ -331,7 +334,7 @@ export function buildLakeLife(scene) {
         water += vec3(.10,.28,.32) * glitter * (.25 + .75 * light);
         water += vec3(.88,.93,.76) * sunlight * (.09 + .32 * glitter);
         float horizon = smoothstep(-.73,.48,viewDir.y);
-        water = mix(water,wash * (.63 + .37 * horizon),smoothstep(7.,46.,distance(vLake,cameraPosition)));
+        water = mix(water * lightLevel,wash * (.63 + .37 * horizon),smoothstep(7.,46.,distance(vLake,cameraPosition)));
         gl_FragColor = vec4(water,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -364,19 +367,21 @@ export function buildLakeLife(scene) {
   surface.rotation.x = -Math.PI/2;
   surface.position.set(7,lakeLevel-.006,-5);
   surface.visible = false;
-  const seaSurface = new THREE.Mesh(new THREE.PlaneGeometry(2300,1370),waterUnderside);
+  const seaSurface = new THREE.Mesh(new THREE.PlaneGeometry(5400,3200),waterUnderside);
   seaSurface.rotation.x=-Math.PI/2;
-  seaSurface.position.set(0,lakeLevel-.006,-1333);
+  seaSurface.position.set(0,lakeLevel-.006,-2248);
   seaSurface.visible=false;
   scene.add(surface,seaSurface);
-  return (time, underwater, hazeColor, quality, player) => {
+  return (time, underwater, hazeColor, quality, player, daylight) => {
     const atSea=isCoast(player.z);
     surface.visible = underwater && !atSea;
     seaSurface.visible = underwater && atSea;
     volume.visible = underwater;
+    volume.position.set(player.x, lakeLevel, player.z);
     current.value = time;
     motes(time, underwater && !atSea, quality);
     waterUnderside.uniforms.time.value = time;
+    waterUnderside.uniforms.lightLevel.value = .28 + .72*daylight;
     waterUnderside.uniforms.wash.value.copy(hazeColor);
     for (const {group,tailFin,x,z,rx,rz,phase,i,depth,type,cave} of fish) {
       group.visible = underwater && atSea === (type >= 3) && Math.hypot(x-player.x,z-player.z)<(quality==='low'?55:84);

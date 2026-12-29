@@ -2,9 +2,9 @@ import {
   add, camp, canAfford, chapters, count, finishBuildStep, loadSurvival, makeRecipe,
   nextBuildStep, recipeBlock, recipes, recipeById, resourceKinds, resources, saveSurvival,
   storyGoal, supplies, survival
-} from './survival.js';
+} from './survival.js?v=2';
 import { dwellings, onFloor } from './camp-ground.js';
-import { heightAt } from './world-data.js?v=5';
+import { heightAt, shoreSpots } from './world-data.js?v=6';
 
 const $ = id => document.getElementById(id);
 const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
@@ -38,6 +38,9 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
   let lastGoal;
   let lastPrompt;
   let lastMilk=-60;
+  let lastRest=-60;
+  const lastCatch=new Map();
+  let clock=0;
   let workshopResult='';
   const touchInput=matchMedia('(pointer: coarse)');
 
@@ -59,15 +62,27 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
     $('work-zone').style.left=`${(task.center-task.radius)*100}%`;
     $('work-zone').style.width=`${task.radius*200}%`;
   }
-  function beginTask(name, note, beats, done) {
+  function needsEnergy(cost) {
+    return survival.energy + .001 < cost;
+  }
+  function spendEnergy(cost) {
+    survival.energy=Math.max(0,survival.energy-cost);
+    saveSurvival();
+  }
+  function beginTask(name, note, beats, done, energyPerHit=4, cues=[]) {
     if (task) return;
+    const cost=beats*energyPerHit;
+    if (needsEnergy(cost)) {
+      notify('Too tired',name,`This needs ${cost}% energy. Rest at camp or eat something from your pack.`);
+      return;
+    }
     keys.clear();
     document.exitPointerLock?.();
-    task={name, note, beats, done, hit:0, misses:0, elapsed:0};
+    task={beats, done, energyPerHit, cues, hit:0, misses:0, elapsed:0};
     $('work-title').textContent=name;
-    $('work-note').textContent=note;
+    $('work-note').textContent=`${note} · ${energyPerHit}% energy per hit`;
     $('work-count').textContent=`0 of ${beats} hits`;
-    $('work-feedback').textContent='Watch the marker move, then time your first hit.';
+    $('work-feedback').textContent=cues[0] ?? 'Watch the marker move, then time your first hit.';
     $('work-task').hidden=false;
     updateTask();
   }
@@ -79,6 +94,7 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
       updateTask();
       return;
     }
+    spendEnergy(task.energyPerHit);
     task.hit++;
     if (task.hit >= task.beats) {
       const done = task.done;
@@ -88,7 +104,7 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
     }
     task.elapsed=0;
     $('work-count').textContent=`${task.hit} of ${task.beats} hits`;
-    $('work-feedback').textContent='Good hit. Time the next one.';
+    $('work-feedback').textContent=task.cues[task.hit] ?? 'Good hit. Time the next one.';
     updateTask();
   }
 
@@ -109,7 +125,7 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
       saveSurvival();
       notify('Packed',`+${kind.quantity+extra} ${supplies[node.kind].name.toLowerCase()}`,
         node.kind==='clay' ? 'The fine clay can be shaped at camp.' : 'Added to your pack.');
-    });
+    }, kind.tool ? 6 : 4);
   }
   function workOn(site) {
     const recipe=recipeById[site.id];
@@ -128,7 +144,7 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
         complete?recipe.name:step.name,
         complete ? (site.id==='cabin' ? 'Step inside and rest in your new home.' : 'Your work at camp has paid off.')
           : `Next: ${next.name}.`);
-    });
+    }, site.id==='cabin' ? 8 : 6);
   }
   function rest(site) {
     if (player.mounted) {
@@ -136,6 +152,10 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
       return;
     }
     const firstShelter = site.id==='refuge' && !survival.sheltered;
+    if (!firstShelter && site.id!=='cabin' && clock-lastRest<45) {
+      notify('Rest','You just rested','Give yourself a little time or eat something from your pack.');
+      return;
+    }
     if (firstShelter) survival.sheltered = true;
     if (site.id==='cabin') {
       const cabin=dwellings.find(plot=>plot.id==='cabin');
@@ -145,7 +165,8 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
       }
       survival.occupied=true;
     }
-    survival.energy=Math.min(100,survival.energy+ (site.id==='refuge'?30:100));
+    lastRest=clock;
+    survival.energy=Math.min(100,survival.energy+(site.id==='refuge'?65:100));
     saveSurvival();
     notify(site.id==='cabin'?'Story complete':firstShelter?'Chapter complete':'Rested',site.name,
       site.id==='cabin'?'You turned a weathered survey camp into a home for winter.':'Your energy has recovered.');
@@ -216,6 +237,55 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
     });
   }
 
+  function fish(spot) {
+    if (!count('rod')) {
+      notify('Fishing',spot.name,'Craft a fishing rod from wood and reed cordage at the workbench.');
+      return;
+    }
+    if (clock-(lastCatch.get(spot.id) ?? -60)<25) {
+      notify('Quiet water',spot.name,'Give the fish a moment to come back.');
+      return;
+    }
+    beginTask('Shore fishing','Time the hook and keep steady tension on the line.',3,()=>{
+      add(spot.fish);
+      lastCatch.set(spot.id,clock);
+      saveSurvival();
+      notify('Catch landed',supplies[spot.fish].name,'Cook your catch in the clay oven for an energy-restoring meal.');
+    },3,['Watch for the bite, then set the hook.','Fish on. Reel in while the line is steady.','Bring the fish in close for the final pull.']);
+  }
+
+  function gardenLabel() {
+    if (survival.garden.stage===0) return 'Plant the garden';
+    if (survival.garden.stage===1) return 'Water the garden';
+    return Date.now()>=survival.garden.readyAt ? 'Harvest the garden' : 'Check the garden';
+  }
+
+  function tendGarden() {
+    const {stage,readyAt}=survival.garden;
+    if (stage===0 && (!count('roots') || !count('berries'))) {
+      notify('Seeds needed','Camp garden','Bring one wild root and one wild strawberry to plant.');
+      return;
+    }
+    if (stage===1 && !count('pail')) {
+      notify('Pail needed','Water the garden','Craft a wooden pail at the workbench to carry water to the beds.');
+      return;
+    }
+    if (stage===2 && Date.now()<readyAt) {
+      const wait=Math.ceil((readyAt-Date.now())/1000);
+      notify('Seedlings growing','Camp garden',`Check back in about ${wait} seconds.`);
+      return;
+    }
+    const note=['Make shallow rows and sow the seeds.','Soak the soil around the seedlings.','Lift the carrots and pick the ripe strawberries.'][stage];
+    beginTask(gardenLabel(),note,2,()=>{
+      if (stage===0) { add('roots',-1); add('berries',-1); }
+      if (stage===2) { add('carrots',3); add('berries',3); }
+      survival.garden={stage:(stage+1)%3,readyAt:stage===1 ? Date.now()+3*60*1000 : 0};
+      saveSurvival();
+      notify('Camp garden',['Seeds planted','Beds watered','Harvest packed'][stage],
+        ['Water the beds with a wooden pail.','Come back in three minutes to harvest.','Packed three carrots and three strawberries.'][stage]);
+    },3);
+  }
+
   function available(time) {
     const points=[];
     function offer(point, label, run, range=point.reach) {
@@ -246,6 +316,8 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
         resources.forEach(node=>{
           if(node.kind!=='clay' && !(node.kind==='leather' && survival.salvaged)) offer(node,resourceKinds[node.kind].action,()=>forage(node));
         });
+        shoreSpots.forEach(spot=>offer(spot,'Fish from the bank',()=>fish(spot)));
+        if (survival.built.fire) offer(camp.garden,gardenLabel(),tendGarden);
         const label=survival.horseTrust<2 ? 'Offer willow to Juniper' : !survival.tacked ? 'Fit Juniper’s saddle' : 'Mount Juniper';
         offer(animals.horse,label,horseAction);
       }
@@ -280,12 +352,13 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
   }
 
   function update(dt,time,moving) {
+    clock=time;
     if(task) {
       task.elapsed+=dt;
       updateTask();
     }
     const hard=moving && (player.galloping || player.climbing || keys.has('ShiftLeft') || keys.has('ShiftRight'));
-    const use=player.swimming?-.34:hard?-.95:.76;
+    const use=task ? 0 : player.swimming ? -.34 : hard ? -.95 : 0;
     survival.energy=Math.min(100,Math.max(0,survival.energy+use*dt));
     if(player.mounted) Object.assign(animals.horse,{x:player.x,z:player.z,yaw:player.yaw+Math.PI});
     if(!player.mounted) player.leading=false;
@@ -314,6 +387,12 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
   function promptDetail({ point }) {
     if (point.id==='hammer') return 'Recover the hammer and unlock the workbench.';
     if (point.id==='bench') return 'Craft tools and mark building sites.';
+    if (point.kind==='fishing') return count('rod') ? 'Hook and reel in a fish · 9% energy' : 'Craft a fishing rod at the workbench.';
+    if (point.kind==='garden') {
+      if (survival.garden.stage===0) return 'Use one wild root and one strawberry · 6% energy';
+      if (survival.garden.stage===1) return 'Use a wooden pail · 6% energy';
+      return Date.now()>=survival.garden.readyAt ? 'Pick carrots and strawberries · 6% energy' : 'Seedlings are growing.';
+    }
     const resource=resourceKinds[point.kind];
     if (resource) {
       if (resource.tool && !count(resource.tool)) return `Requires a ${supplies[resource.tool].name.toLowerCase()}. Craft one at the workbench.`;
@@ -425,7 +504,8 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
     const list=element('div',null,'recipe-grid');
     recipes.filter(recipe=>recipe.station===station).forEach(recipe=>{
       const card=element('article',null,'recipe-card');
-      const block=recipeBlock(recipe);
+      const cost=recipe.steps ? 0 : station==='oven' ? 5 : 8;
+      const block=recipeBlock(recipe) || (needsEnergy(cost) ? 'Rest or eat first' : '');
       const phase=survival.plans[recipe.id];
       card.append(element('strong',recipe.name),element('p',recipe.note));
       if(recipe.steps) {
@@ -433,13 +513,14 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
         card.append(element('div',`${recipe.steps.length} stages${progress}`,'recipe-cost'));
         if(phase!==undefined && nextBuildStep(recipe)) card.append(element('small',`Next: ${nextBuildStep(recipe).name}`));
       } else {
-        card.append(element('div',costText(recipe.costs),'recipe-cost'));
+        card.append(element('div',costText(recipe.costs)+` · ${cost}% energy`,'recipe-cost'));
       }
       const button=element('button',block || (recipe.steps?'Mark build site':station==='oven'?'Fire oven':'Craft'),'landmark');
       button.disabled=Boolean(block);
       button.addEventListener('click',()=>{
         const point=station==='bench'?camp.bench:camp.oven;
-        if(distance(player,point)>point.reach || !makeRecipe(recipe)) return;
+        if(distance(player,point)>point.reach || needsEnergy(cost) || !makeRecipe(recipe)) return;
+        if (cost) spendEnergy(cost);
         if(recipe.steps) {
           closePanel();
           notify('Plan marked',recipe.name,`Go to the plot to begin: ${nextBuildStep(recipe).name.toLowerCase()}.`);

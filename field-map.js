@@ -1,12 +1,12 @@
-import { heightAt, noise, trail, landmarks, mapBounds, caves, coastTrail, destinations } from './world-data.js?v=5';
+import { heightAt, noise, trail, landmarks, mapBounds, caves, coastTrail, destinations, shoreSpots } from './world-data.js?v=6';
 
 const backgrounds = new Map();
 const water = [.21, .34, .34];
 const grass = [.32, .37, .27];
 const rock = [.57, .55, .43];
 
-const overviewBounds = { left:-390, right:390, north:-926, south:179 };
-const coastBounds = { left:-99, right:405, north:-947, south:-519 };
+const overviewBounds = { left:-390, right:390, north:-1080, south:179 };
+const coastBounds = { left:-225, right:418, north:-1080, south:-519 };
 const chartBounds = { valley:mapBounds, route:overviewBounds, coast:coastBounds };
 
 function transform(width, height, chart) {
@@ -40,7 +40,8 @@ function background(width, height, chart) {
       const contour = y > 0 && Math.floor(y / 7) !== Math.floor(north / 7) ? -.064 : 0;
       const stone = Math.min(1, Math.max(0, (y - 15) / 95));
       const edge = y > -1.1 && y < .7 ? .078 : 0;
-      const base = y < 0 ? water : grass.map((component, i) => component + (rock[i] - component) * stone);
+      const depth = z < -630 && y < 0 ? Math.min(1,-y/85)*.72 : 0;
+      const base = y < 0 ? water.map((component,i)=>component-([.08,.10,.065][i]*depth)) : grass.map((component, i) => component + (rock[i] - component) * stone);
       const channels = base.map(component => 255 * (component + shade + grain + contour + edge));
       for (let oy = 0; oy < 2 && py + oy < height; oy++) {
         for (let ox = 0; ox < 2 && px + ox < width; ox++) {
@@ -137,6 +138,25 @@ export function drawMap(canvas, player, found, active, detailed = false, objecti
     context.strokeStyle='#253327';context.lineWidth=3;
     context.strokeText(place.name,x+10,y+4);
     context.fillStyle='#ffe5ac';context.fillText(place.name,x+10,y+4);
+  }
+  if (detailed && chart!=='route') for(const spot of shoreSpots) {
+    const [x,y]=map.point(spot.x,spot.z);
+    if (x<12 || x>width-12 || y<12 || y>height-12) continue;
+    context.fillStyle='#a8dae0';
+    context.beginPath();
+    context.ellipse(x,y,5,2.6,0,0,Math.PI*2);
+    context.fill();
+    context.beginPath();
+    context.moveTo(x+3,y);
+    context.lineTo(x+8,y-3.5);
+    context.lineTo(x+8,y+3.5);
+    context.closePath();
+    context.fill();
+    context.font='650 11px system-ui';
+    context.lineWidth=3;
+    context.strokeStyle='#29342a';
+    context.strokeText('Fishing bank',x+12,y+4);
+    context.fillText('Fishing bank',x+12,y+4);
   }
   if (objective && !active) {
     const [ox,oy]=map.point(objective.x,objective.z);

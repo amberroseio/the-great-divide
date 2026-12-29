@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { heightAt, noise } from './world-data.js?v=5';
-import { camp, resources, survival } from './survival.js';
+import { heightAt, noise, shoreSpots } from './world-data.js?v=6';
+import { camp, resources, survival } from './survival.js?v=2';
 import { dwellings } from './camp-ground.js';
 import { mergeVertices } from './vendor/BufferGeometryUtils.js';
 
@@ -25,6 +25,7 @@ const rock = ['#746f69','#817771','#695f60','#918780'].map(tone);
 const clay = ['#a1674b','#b47a58','#956047'].map(tone);
 const brush = ['#807743','#92834c','#a59456','#736741'].map(tone);
 const foliage = ['#536d41','#637b47','#7b8d4c'].map(tone);
+const berryColor = tone('#b0453e');
 const dark = tone('#39281e');
 const charcoal = tone('#342d29');
 const leather = tone('#79533b');
@@ -110,7 +111,7 @@ function props(scene) {
     if(node.kind==='stone') {
       for(let i=0;i<4;i++) pebble(group,i,Math.cos(i*2.1)*.33,.12,Math.sin(i*2.1)*.30,.32+(i%2)*.19,.22+(i%2)*.24,.26);
     }
-    if(node.kind==='fiber' || node.kind==='forage' || node.kind==='roots') {
+    if(node.kind==='fiber' || node.kind==='forage' || node.kind==='roots' || node.kind==='berries') {
       for(let i=0;i<7;i++) {
         const a=i*2.4, x=Math.sin(a)*.25, z=Math.cos(a)*.25;
         const h=(node.kind==='roots'?.17:.53)+noise(i,index)*.20;
@@ -119,6 +120,7 @@ function props(scene) {
           const leaf=mesh(group,sphere,foliage[(i+1)%3],x+sign*.062,h*.77,z,.103,.023,.039);
           leaf.rotation.set(.19,a,sign*.42);
         }
+        if(node.kind==='berries') mesh(group,sphere,berryColor,x,h*.56,z,.055,.054,.055);
         if(node.kind==='fiber') mesh(group,sphere,brush[0],x,h,z,.031,.078,.026);
       }
     }
@@ -327,6 +329,46 @@ function oven(scene) {
   return stages;
 }
 
+function gardenBeds(scene) {
+  const garden=new THREE.Group();
+  const sprouts=new THREE.Group(), crop=new THREE.Group();
+  const dirt=tone('#523c2e'), carrot=tone('#c48139');
+  const {x,z}=camp.garden;
+  garden.position.set(x,heightAt(x,z),z);
+  for (const offset of [-.87,.87]) {
+    block(garden,dirt,offset,-.04,0,1.58,.25,3.1);
+    for (const edge of [-.8,.8]) block(garden,wood[1],offset+edge,.10,0,.09,.15,3.2);
+    for (const edge of [-1.55,1.55]) block(garden,wood[2],offset,.10,edge,1.65,.15,.09);
+    for (let i=0;i<10;i++) {
+      const row=offset+(i%2-.5)*.65, col=(Math.floor(i/2)-2)*.56;
+      const h=.085+noise(i,offset)*.1;
+      for (const side of [-1,1]) {
+        mesh(sprouts,sphere,foliage[i%3],row+side*.04,.18+h*.42,col,.04,h,.038).rotation.z=side*.47;
+        mesh(crop,sphere,foliage[(i+1)%3],row+side*.09,.29+h*.45,col,.062,.17,.045).rotation.z=side*.52;
+      }
+      mesh(crop,sphere,offset<0 ? berryColor : carrot,row,.22,col,.066,offset<0 ? .063 : .137,.067);
+    }
+  }
+  garden.add(sprouts,crop);
+  scene.add(garden);
+  for (const spot of shoreSpots) {
+    const marker=new THREE.Group();
+    marker.position.set(spot.x,heightAt(spot.x,spot.z),spot.z);
+    block(marker,wood[0],0,.42,0,.10,.86,.10);
+    block(marker,wood[2],0,.76,0,.48,.23,.08);
+    const fish=mesh(marker,sphere,tone('#c1ddd3'),-.031,.76,.046,.108,.044,.01);
+    fish.rotation.z=.10;
+    block(marker,foliage[2],.087,.76,.048,.055,.055,.022).rotation.z=.78;
+    scene.add(marker);
+  }
+  return ()=>{
+    garden.visible=Boolean(survival.built.fire);
+    const ready=survival.garden.stage===2 && Date.now()>=survival.garden.readyAt;
+    sprouts.visible=survival.garden.stage>0 && !ready;
+    crop.visible=ready;
+  };
+}
+
 export function buildCamp(scene) {
   refuge(scene);
   workbench(scene);
@@ -334,9 +376,11 @@ export function buildCamp(scene) {
   const salvage=props(scene);
   const sites=makeDwellings(scene);
   const hearth=campfire(scene);
+  const showGarden=gardenBeds(scene);
   sites.fire=hearth.stages;
   sites.oven=oven(scene);
   return time=>{
+    showGarden();
     pack.visible=!survival.inventory.hammer;
     for(const item of salvage) item.visible=!survival.salvaged;
     for(const [id,stages] of Object.entries(sites)){

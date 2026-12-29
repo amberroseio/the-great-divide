@@ -1,7 +1,8 @@
-import { bounds, start, landmarks, heightAt, lakeLevel, caveGround, cavePath, isCoast, grotto, grottoOpening, swimGrotto, destinations } from './world-data.js?v=5';
-import { drawMap, mapLandmark } from './field-map.js?v=4';
-import { setupSurvival } from './survival-game.js?v=3';
-import { survival, camp } from './survival.js';
+import { clockLabel } from './daylight.js';
+import { bounds, offshoreStart, offshoreLimit, start, landmarks, heightAt, lakeLevel, caveGround, cavePath, isCoast, grotto, grottoOpening, swimGrotto, destinations } from './world-data.js?v=6';
+import { drawMap, mapLandmark } from './field-map.js?v=5';
+import { setupSurvival } from './survival-game.js?v=4';
+import { survival, camp } from './survival.js?v=2';
 import { createGraphics, displayInfo, presets } from './graphics.js';
 import { campAllows, campHeight } from './camp-ground.js';
 
@@ -128,7 +129,7 @@ function populateHelp() {
     [['Mouse', 'or', '←', '→'], 'Look around. Click the scene to capture the mouse, or drag to look.'],
     [['Shift'], 'Run or gallop'],
     [['W'], 'Walk uphill on foot to climb steep mountain faces.'],
-    [['C', 'Space'], 'Dive and surface while swimming. Walk into the lake to start swimming.'],
+    [['C', 'Space'], 'Dive and surface while swimming. Walk into the lake or sea to start swimming.'],
     [['F'], 'Interact or mark a hit during a timing task.'],
     [['E'], 'Mount a saddled, trusted horse or dismount.'],
     [['I'], 'Open your pack'],
@@ -242,6 +243,9 @@ function updateHud() {
   $('elevation-label').textContent = player.swimming
     ? (depth > .07 ? `${depth.toFixed(1)} M DEEP` : 'SURFACE')
     : `${Math.round(1837 + Math.max(0, land)).toLocaleString('en-US')} M`;
+  $('time-label').textContent=clockLabel(elapsed);
+  const current=player.swimming && (player.z < offshoreStart || (isCoast(player.z) && Math.abs(player.x)>375));
+  $('swim-tip').querySelector('small').hidden=!current;
   $('swim-tip').hidden = !player.swimming || coarse.matches;
   $('touch-swim').hidden = !player.swimming;
   $('climb-status').hidden = !player.climbing;
@@ -303,11 +307,18 @@ function advancePlayer(dt) {
   player.climbing = false;
   const turn = Number(keys.has('ArrowLeft')) - Number(keys.has('ArrowRight'));
   player.yaw += turn * dt * 1.75;
+  swim(dt);
+  const oceanDrift=player.swimming && isCoast(player.z);
+  if (oceanDrift) {
+    const offshore=Math.max(0,Math.min(1,(offshoreStart-player.z)/(offshoreStart-offshoreLimit)));
+    const crossCurrent=Math.max(0,Math.min(1,(Math.abs(player.x)-355)/65));
+    player.z += offshore*8.2*dt;
+    player.x -= Math.sign(player.x)*crossCurrent*8.2*dt;
+  }
   const forward = Number(keys.has('KeyW') || keys.has('ArrowUp')) - Number(keys.has('KeyS') || keys.has('ArrowDown'));
   const side = Number(keys.has('KeyD')) - Number(keys.has('KeyA'));
   const fast = survival.energy>12 && (keys.has('ShiftLeft') || keys.has('ShiftRight'));
   player.galloping = player.mounted && fast && Boolean(forward || side);
-  swim(dt);
   if (!forward && !side) return false;
 
   const distance = Math.hypot(forward, side);
@@ -388,7 +399,7 @@ async function begin() {
   button.firstChild.textContent = 'Loading the valley ';
   $('load-error').hidden = true;
   try {
-    const { createWorld } = await import('./world.js?v=15');
+    const { createWorld } = await import('./world.js?v=16');
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     world = await createWorld($('scene'), graphics);
     graphics.hold();

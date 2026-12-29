@@ -32,7 +32,7 @@ The horse and moose are animated GLB assets in `assets/models`. They can be impo
 
 ## Lake and coast
 
-Moonreed Grotto opens in the underwater wall of Willow Lake. Follow the reeds and crystals into the grotto, then swim back out through the entrance to surface. From Glacier Inlet, use the **Mountain route** chart to follow Saltwind Pass north to Tideglass Bay. The **Coast** chart marks Coral Garden just offshore.
+Moonreed Grotto opens in the underwater wall of Willow Lake. Follow the reeds and crystals into the grotto, then swim back out through the entrance to surface. From Glacier Inlet, use the **Mountain route** chart to follow Saltwind Pass north to Tideglass Bay. The **Tideglass Bay** chart marks Coral Garden just offshore. Outer reefs run along the coast, and the open-water current sends swimmers back toward land. The in-game clock starts in late afternoon and runs through a full day about every 18 minutes of play.
 
 ## Camp story
 
@@ -41,3 +41,7 @@ Recover the survey hammer, rest in the rock refuge, and light the first fire. Pr
 Use the workbench to craft the rock pick, hatchet, clay spade, saddle, and pail. Mark a building plan at the workbench, then visit its plot to complete each stage with materials from the pack. The build order goes from the refuge fire to a brush shelter, a clay oven, a clay-plastered hut, and a six-stage log cabin. Gather clay while diving in the lake shallows. The oven uses wood to roast roots or fire bricks.
 
 Offer sweet willow to Juniper twice, fit the saddle, and press **E** nearby to mount. Earn Willow the moose’s trust with two offerings and collect milk with a pail. Press **F** near Willow while mounted to lead her back to the campfire. Rest inside the finished cabin to complete the story.
+
+Successful work hits and crafting use energy. The game shows the cost at the task or recipe. Rest at camp or eat food from the pack to recover.
+
+Craft a rod at the workbench and fish at the marked banks in Willow Lake and Tideglass Bay. Hook and reel in a fish with three timed hits, then cook the catch in the clay oven. After lighting the campfire, plant wild roots and strawberries at the garden beds. Water them with a wooden pail, then harvest carrots and strawberries after three minutes.
