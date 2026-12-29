@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { heightAt, lakeLevel, noise, isCoast, grotto, grottoOpening } from './world-data.js?v=7';
+import { heightAt, lakeLevel, noise, isCoast, grotto, grottoOpening } from './world-data.js?v=8';
 
 const TAU = Math.PI * 2;
 
@@ -9,7 +9,9 @@ const fishPalettes = [
   { back:'#405346',side:'#9a824c',flank:'#ddab55',belly:'#ce8a5d',fin:'#c67448',shape:1.16 },
   { back:'#31548c',side:'#4aa7cf',flank:'#e1bd54',belly:'#a8dbdf',fin:'#d5a748',shape:1.56 },
   { back:'#5c4681',side:'#b772b2',flank:'#e7b466',belly:'#e5a88a',fin:'#a77ac9',shape:1.27 },
-  { back:'#376e72',side:'#84cbad',flank:'#d6e7b3',belly:'#afd8bd',fin:'#57959a',shape:1.08 }
+  { back:'#376e72',side:'#84cbad',flank:'#d6e7b3',belly:'#afd8bd',fin:'#57959a',shape:1.08 },
+  { back:'#607f88',side:'#aecdd3',flank:'#d8efed',belly:'#e5eee2',fin:'#728f9c',shape:.63 },
+  { back:'#685146',side:'#b6856f',flank:'#dabb84',belly:'#d2b087',fin:'#866251',shape:1.31 }
 ];
 
 function troutGeometry(palette, type) {
@@ -91,6 +93,7 @@ function fishTypes() {
   };
   const fins = fishPalettes.map(palette=>new THREE.MeshStandardMaterial({color:palette.fin,roughness:.59,side:THREE.DoubleSide}));
   const tail = fin([[0,0,0],[0,.064,-.09],[0,.135,-.23],[0,.018,-.18],[0,-.094,-.22],[0,-.066,-.09]]);
+  const forkTail=fin([[0,0,0],[0,.046,-.083],[0,.111,-.272],[0,.005,-.133],[0,-.102,-.251],[0,-.040,-.077]]);
   const dorsal = fin([[0,.09,.18],[0,.202,.078],[0,.196,-.017],[0,.140,-.12],[0,.094,-.15],[0,.087,-.04]]);
   const pectoral = fin([[.055,-.040,.17],[.083,-.092,.13],[.135,-.110,.011],[.119,-.098,-.089],[.072,-.077,-.043],[.055,-.045,.07]]);
   const eyeball = new THREE.SphereGeometry(1,10,8);
@@ -99,8 +102,11 @@ function fishTypes() {
   const bodies = fishPalettes.map(troutGeometry);
   return (type) => {
     const group = new THREE.Group();
-    group.add(new THREE.Mesh(bodies[type],skin),new THREE.Mesh(dorsal,fins[type]));
-    const tailFin = new THREE.Mesh(tail,fins[type]);
+    const body=new THREE.Mesh(bodies[type],skin);
+    const topFin=new THREE.Mesh(dorsal,fins[type]);
+    if(type===6) topFin.scale.y=.62;
+    group.add(body,topFin);
+    const tailFin = new THREE.Mesh(type===6 || type===7 ? forkTail : tail,fins[type]);
     tailFin.position.z = -.435;
     group.add(tailFin);
     for (const sign of [-1,1]) {
@@ -297,14 +303,19 @@ export function buildLakeLife(scene) {
     [176,-798,13,18,7.0,4,10], [127,-810,18,13,8.5,3,10], [170,-830,20,13,13,5,10],
     [-99,-808,21,15,6,4,11], [-123,-846,19,16,10,5,12], [-157,-859,23,17,16,3,11],
     [264,-815,21,14,6,3,11], [295,-845,20,15,12,4,13], [311,-874,22,17,19,5,12],
-    [4,-899,33,18,16,4,11], [166,-946,27,17,23,3,13]
+    [4,-899,33,18,16,4,11], [166,-946,27,17,23,3,13],
+    [-115,-770,12,9,2.2,6,24], [-93,-803,19,13,4.7,7,7], [-131,-819,17,12,7.8,3,12],
+    [-157,-840,20,15,10,6,22], [-89,-854,24,14,11,4,12],
+    [-9,-789,22,11,4.2,6,20], [66,-803,21,15,8,7,7], [142,-797,20,17,4.8,6,21],
+    [150,-859,29,18,12,7,8], [243,-790,17,9,4,6,19], [295,-881,26,17,16,6,22],
+    [-233,-907,34,22,15,6,18], [72,-946,31,16,26,7,9]
   ];
   const fish = routes.flatMap(([x,z,rx,rz,depth,type,number],school)=>Array.from({length:number},(_,i)=>{
     const {group,tailFin} = makeFish(type);
-    const size = type===1 ? .31+(i%5)*.072 : type===2 ? .67+(i%5)*.15 : .48+(i%6)*.089;
+    const size = type===1 || type===6 ? .28+(i%7)*.055 : type===2 || type===7 ? .72+(i%5)*.18 : .48+(i%6)*.089;
     group.scale.setScalar(size);
     scene.add(group);
-    return {group,tailFin,x,z,rx,rz,phase:i*.081+school*1.6,i,depth,type,cave:school===11};
+    return {group,tailFin,x,z,rx,rz,phase:i*.096+school*1.6,i,depth,type,cave:school===11};
   }));
 
   const wash = {value:new THREE.Color('#2b797e')};
@@ -386,14 +397,14 @@ export function buildLakeLife(scene) {
     waterUnderside.uniforms.lightLevel.value = .28 + .72*daylight;
     waterUnderside.uniforms.wash.value.copy(hazeColor);
     for (const {group,tailFin,x,z,rx,rz,phase,i,depth,type,cave} of fish) {
-      group.visible = underwater && atSea === (type >= 3) && Math.hypot(x-player.x,z-player.z)<(quality==='low'?55:84);
+      group.visible = underwater && atSea === (type >= 3) && Math.hypot(x-player.x,z-player.z)<(quality==='low'?55:84) && !(quality==='low' && i>=11);
       if (!group.visible) continue;
-      const t = time*(type===1 ? .13 : .075) + phase;
+      const t = time*(type===1 || type===6 ? .13 : .075) + phase;
       const nudge = cave ? .25 : 1.32;
       const px = x + Math.cos(t)*rx + Math.sin(t*2.1+i)*nudge;
       const pz = z + Math.sin(t)*rz + (i%6-2.5)*(cave ? .22 : .54);
       const floor = cave ? (grottoOpening(px,pz)?.floor ?? grotto.floor) : heightAt(px,pz);
-      const targetDepth = depth + Math.sin(t*1.93)*(.38 + depth*.044) + (i%3)*.16;
+      const targetDepth = depth + Math.sin(t*1.93)*(.38 + depth*.044) + (type===6 ? Math.sin(i*2.4)*1.14 : (i%3)*.16);
       group.visible = floor < -.66;
       group.position.set(px,Math.max(floor+.27, lakeLevel-targetDepth),pz);
       group.rotation.y = Math.atan2(-Math.sin(t)*rx + Math.cos(t*2.1+i)*(2.1*nudge),Math.cos(t)*rz);

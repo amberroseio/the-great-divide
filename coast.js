@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { coastTrail, coastShore, heightAt, lakeLevel, noise, reefGardens } from './world-data.js?v=7';
+import { coastTrail, gapCenter, coastShore, seaGlow, heightAt, lakeLevel, noise, reefGardens } from './world-data.js?v=8';
 import { mergeGeometries } from './vendor/BufferGeometryUtils.js';
 
 function branch(pieces, a, b, start, end) {
@@ -110,7 +110,9 @@ function reef(scene) {
 function coastWater() {
   const material = new THREE.ShaderMaterial({
     side:THREE.FrontSide, uniforms:{
-      time:{value:0}, horizon:{value:new THREE.Color()}, light:{value:1}, sunDirection:{value:new THREE.Vector3()}
+      time:{value:0}, horizon:{value:new THREE.Color()}, light:{value:1}, sunDirection:{value:new THREE.Vector3()},
+      plankton:{value:seaGlow.map(cove=>new THREE.Vector2(cove.x,cove.z))},
+      swimmer:{value:new THREE.Vector2()}, swimWake:{value:0}
     },
     vertexShader:`
       varying vec3 point;
@@ -122,6 +124,9 @@ function coastWater() {
     fragmentShader:`
       uniform float time, light;
       uniform vec3 horizon, sunDirection;
+      uniform vec2 plankton[2], swimmer;
+      uniform float swimWake;
+      float grain(vec2 q) { return fract(sin(dot(q,vec2(21.31,64.17)))*43674.4); }
       varying vec3 point;
       void main() {
         vec2 q=point.xz;
@@ -144,6 +149,21 @@ function coastWater() {
         sea *= 1. + swell*.065 + crossWave*.045*detail;
         sea *= .19 + light*.81;
         sea=mix(sea,horizon,smoothstep(260.,1540.,distance(cameraPosition,point)));
+        if (light<.46 && depth > .4 && depth < 38.) {
+          float cove=max(exp(-length((q-plankton[0])*vec2(.047,.062))),
+            exp(-length((q-plankton[1])*vec2(.047,.062))));
+          float reach=1.-smoothstep(16.,69.,distance(point,cameraPosition));
+          float local=max(0.,cove-.15)*reach;
+          if (local>.002) {
+            vec2 grid=q*9.+vec2(.18,-.13)*time;
+            vec2 cell=floor(grid);
+            float fleck=1.-smoothstep(.04,.34,length(fract(grid)-.5));
+            float flicker=sin(grain(cell)*12.+time*1.9);
+            float splash=swimWake*exp(-length(q-swimmer)*.77);
+            float luminous=local*(.07*(.23+s*s)+fleck*max(0.,flicker-.34)*(.34+splash*2.1));
+            sea += vec3(.02,.83,.91)*luminous*smoothstep(0.,.46,.46-light);
+          }
+        }
         gl_FragColor=vec4(sea,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -159,7 +179,11 @@ function coastWater() {
 function cairns(scene) {
   const stone = new THREE.DodecahedronGeometry(1,1);
   const material = new THREE.MeshStandardMaterial({color:'#928475',roughness:.98});
-  for (const [x,z] of coastTrail.slice(0,-1)) {
+  const gapMarkers=Array.from({length:24},(_,i)=>{
+    const z=-151-i*25;
+    return [gapCenter(z),z];
+  });
+  for (const [x,z] of [...coastTrail.slice(0,-1),...gapMarkers]) {
     const y=heightAt(x+2,z);
     if(y < 1) continue;
     for(let i=0;i<4;i++){
@@ -204,13 +228,16 @@ export function buildCoast(scene) {
   scene.add(sea);
   cairns(scene);
   const stones=shoreStones(scene);
-  return (time, underwater, playerZ, horizon, light, sunDirection) => {
+  return (time, underwater, player, horizon, light, sunDirection, moving) => {
+    const playerZ=player.z;
     sea.visible = !underwater;
     const uniforms=sea.material.uniforms;
     uniforms.time.value=time;
     uniforms.horizon.value.copy(horizon);
     uniforms.light.value=light;
     uniforms.sunDirection.value.copy(sunDirection);
+    uniforms.swimmer.value.set(player.x,player.z);
+    uniforms.swimWake.value=player.swimming && moving ? 1 : 0;
     coral.visible=underwater && playerZ < -600;
     stones.visible=playerZ < -570;
   };

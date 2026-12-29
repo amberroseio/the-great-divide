@@ -32,7 +32,7 @@ The horse and moose are animated GLB assets in `assets/models`. They can be impo
 
 ## Lake and coast
 
-Moonreed Grotto opens in the underwater wall of Willow Lake. Follow the reeds and crystals into the grotto, then swim back out through the entrance to surface. From Glacier Inlet, use the **Mountain route** chart to follow Saltwind Pass north to Tideglass Bay. The **Tideglass Bay** chart marks Coral Garden just offshore. Outer reefs run along the coast, and the open-water current sends swimmers back toward land. The in-game clock starts in late afternoon and runs through a full day about every 18 minutes of play.
+Moonreed Grotto opens in the underwater wall of Willow Lake. Follow the reeds and crystals into the grotto, then swim back out through the entrance to surface. From Glacier Inlet, open the **Mountain route** chart. Take the green trail through Fernstone Gap to the west cove, or follow the gold trail over Saltwind Pass to Tideglass Bay. Glowflies appear in Fern Hollow at dusk. Wolves roam the slopes farther along the gap. Look for glowing plankton in both coves after dark. The **Tideglass Bay** chart marks Coral Garden just offshore. Outer reefs run along the coast, and the open-water current sends swimmers back toward land. The in-game clock starts in late afternoon and runs through a full day about every 18 minutes of play.
 
 ## Camp story
 
@@ -42,6 +42,6 @@ Use the workbench to craft the rock pick, hatchet, clay spade, saddle, and pail.
 
 Offer sweet willow to Juniper twice, fit the saddle, and press **E** nearby to mount. Offer sweet willow to Alder twice before approaching Willow. Alder chases players who enter her space too soon. Earn Willow’s trust with two offerings and collect her milk with a pail. Press **F** near Willow while mounted to lead her back to the campfire. Rest inside the finished cabin to complete the story.
 
-Successful work hits and crafting use energy. The game shows the cost at the task or recipe. Rest at camp or eat food from the pack to recover. Each resource patch gives one haul, then replenishes nearby after a short delay. Abandoned tack can be salvaged once.
+Successful work hits and crafting use energy. The game shows the cost at the task or recipe. Rest at camp or eat food from the pack to recover. Each resource patch gives one haul, then replenishes nearby after a short delay. From 8 PM to 6 AM, rest in the rock refuge or a finished shelter to sleep until dawn. Staying up through the night can cap energy at 75% until you sleep. Abandoned tack can be salvaged once.
 
 Craft a rod at the workbench and fish at the marked banks in Willow Lake and Tideglass Bay. Hook and reel in a fish with three timed hits, then cook the catch in the clay oven. After lighting the campfire, plant wild roots and strawberries at the garden beds. Water them with a wooden pail, then harvest carrots and strawberries after three minutes.

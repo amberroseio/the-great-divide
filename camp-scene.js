@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { heightAt, noise, shoreSpots } from './world-data.js?v=7';
-import { camp, resources, survival } from './survival.js?v=3';
+import { heightAt, noise, shoreSpots } from './world-data.js?v=8';
+import { camp, resources, survival } from './survival.js?v=4';
 import { dwellings } from './camp-ground.js';
 import { mergeVertices } from './vendor/BufferGeometryUtils.js';
 

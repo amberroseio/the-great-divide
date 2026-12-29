@@ -1,8 +1,8 @@
-import { clockLabel } from './daylight.js';
-import { bounds, offshoreStart, offshoreLimit, start, landmarks, heightAt, lakeLevel, caveGround, cavePath, isCoast, grotto, grottoOpening, swimGrotto, destinations } from './world-data.js?v=7';
-import { drawMap, mapLandmark } from './field-map.js?v=5';
-import { setupSurvival } from './survival-game.js?v=5';
-import { survival, camp } from './survival.js?v=3';
+import { clockLabel, untilMorning } from './daylight.js?v=2';
+import { bounds, gapName, gapDistance, offshoreStart, offshoreLimit, start, landmarks, heightAt, lakeLevel, caveGround, cavePath, isCoast, grotto, grottoOpening, swimGrotto, destinations } from './world-data.js?v=8';
+import { drawMap, mapLandmark } from './field-map.js?v=6';
+import { setupSurvival } from './survival-game.js?v=6';
+import { survival, camp } from './survival.js?v=4';
 import { createGraphics, displayInfo, presets } from './graphics.js';
 import { campAllows, campHeight } from './camp-ground.js';
 
@@ -74,7 +74,12 @@ function populateMap() {
     const landmark = mapLandmark(canvas, event);
     if (landmark) setWaypoint(landmark);
   });
-  const note = makeElement('p', 'Trace the dotted route over Saltwind Pass to reach the coast. Select a destination to follow it.', 'panel-note');
+  const tips={
+    valley:'From Glacier Inlet, head northwest to the Fernstone Gap trail. The Mountain route chart shows both ways to the sea.',
+    route:'Follow the green trail through Fernstone Gap to the west cove, or the gold trail over Saltwind Pass to the bay.',
+    coast:'The two trails reach opposite sides of Tideglass Bay. Explore the reefs offshore.'
+  };
+  const note = makeElement('p', tips[mapChart], 'panel-note');
   const charts = makeElement('div', '', 'chart-tabs');
   for (const [id, label] of [['valley','Willow Basin'],['route','Mountain route'],['coast','Tideglass Bay']]) {
     const tab = makeElement('button',label,'landmark');
@@ -86,7 +91,7 @@ function populateMap() {
   follow.addEventListener('click',()=>{active=undefined; populateMap();});
   follow.setAttribute('aria-pressed',String(!active));
   const list = makeElement('div', '', 'landmark-list');
-  const places = mapChart==='valley' ? [...landmarks,destinations[0]] : destinations.filter(place=>place.id!=='grotto');
+  const places = mapChart==='valley' ? [...landmarks,...destinations.filter(place=>place.id==='grotto' || place.id==='gap')] : destinations.filter(place=>place.id!=='grotto');
   for (const place of places) {
     const button = makeElement('button', '', 'landmark');
     button.classList.toggle('active', active === place.id);
@@ -236,8 +241,9 @@ function updateHud() {
   const heading = (Math.round(-player.yaw * 180 / Math.PI) % 360 + 360) % 360;
   const cardinal = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(heading / 45) % 8];
   $('compass-label').textContent = `${cardinal} ${String(heading).padStart(3, '0')}°`;
+  const gap=player.z < -152 && player.z > -640 && gapDistance(player.x,player.z)<34;
   $('region-label').textContent = (player.grotto ? grotto.name : player.cave?.name ??
-    (isCoast(player.z) ? 'Tideglass Bay' : player.swimming ? 'Willow Lake' : region)).toUpperCase();
+    (isCoast(player.z) ? 'Tideglass Bay' : player.swimming ? 'Willow Lake' : gap ? gapName : region)).toUpperCase();
   const land = player.cave ? caveGround(player.cave, player.x, player.z) : heightAt(player.x, player.z);
   const depth = Math.max(0, player.diveDepth - .44);
   $('elevation-label').textContent = player.swimming
@@ -249,7 +255,7 @@ function updateHud() {
   $('swim-tip').hidden = !player.swimming || coarse.matches;
   $('touch-swim').hidden = !player.swimming;
   $('climb-status').hidden = !player.climbing;
-  $('mini-region').textContent = player.z < -520 ? 'TIDEGLASS BAY' : player.z < -211 ? 'SALTWIND PASS' : 'WILLOW BASIN';
+  $('mini-region').textContent = isCoast(player.z) ? 'TIDEGLASS BAY' : gap ? gapName.toUpperCase() : player.z < -211 ? 'MOUNTAIN ROUTES' : 'WILLOW BASIN';
   $('horse-button').hidden = player.swimming || Boolean(player.cave) || (!player.mounted && !journey.canMount);
   const marked = landmarks.find(place => place.id === active) ?? destinations.find(place => place.id === active) ?? journey.goal.target;
   journey.hud();
@@ -399,7 +405,7 @@ async function begin() {
   button.firstChild.textContent = 'Loading the valley ';
   $('load-error').hidden = true;
   try {
-    const { createWorld } = await import('./world.js?v=17');
+    const { createWorld } = await import('./world.js?v=18');
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     world = await createWorld($('scene'), graphics);
     graphics.hold();
@@ -426,7 +432,7 @@ function look(dx, dy) {
   player.yaw -= dx * .0025;
   player.pitch = Math.max(-1.22, Math.min(1.24, player.pitch - dy * .0025));
 }
-const journey = setupSurvival({
+const journey = setupSurvival({ sleepUntilMorning:()=>{elapsed+=untilMorning(elapsed)+1;},
   player, keys, notify, showPanel, closePanel:()=>panel.close(),
   refreshPanel:populatePanel, onMounted:setMounted, reduced
 });

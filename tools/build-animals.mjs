@@ -335,7 +335,72 @@ function torus(parent,x,y,z){
   ring.rotation.y=Math.PI/2;
 }
 
-for (const [name, makeModel] of [['moose', moose], ['horse', horse], ['juniper', trailHorse]]) {
+function wolf() {
+  const group=new THREE.Group();
+  group.name='Wolf';
+  const ball=new THREE.SphereGeometry(1,14,9);
+  const grey='#635e57', ash='#909088', dark='#464746';
+  loft(group,[
+    [0,.63,-.62,.024,.04],[0,.65,-.55,.15,.20],[0,.67,-.36,.17,.22],
+    [0,.64,-.08,.15,.22],[0,.69,.23,.20,.27],[0,.70,.43,.16,.23],
+    [0,.73,.60,.04,.071]
+  ],grey,ash,18);
+  loft(group,[
+    [0,.63,.28,.16,.20],[0,.78,.38,.18,.23],[0,.89,.50,.134,.158],
+    [0,1.00,.60,.074,.088]
+  ],dark,ash,18);
+  const head=new THREE.Group();
+  head.name='WolfHead';
+  head.position.set(0,.92,.54);
+  group.add(head);
+  loft(head,[
+    [0,.04,-.14,.035,.055],[0,.06,-.05,.13,.13],[0,.049,.08,.113,.123],
+    [0,.009,.16,.064,.067],[0,-.026,.30,.044,.046],[0,-.025,.347,.018,.026]
+  ],grey,'#a0998c',18);
+  piece(head,ball,'#2a2b29',0,-.022,.319,.047,.036,.038);
+  piece(head,ball,'#8a8276',0,-.070,.20,.060,.036,.103);
+  const tail=new THREE.Group();
+  tail.name='WolfTail';
+  tail.position.set(0,.69,-.53);
+  group.add(tail);
+  loft(tail,[
+    [0,0,0,.055,.071],[0,-.095,-.13,.079,.085],[0,-.21,-.26,.079,.08],
+    [0,-.29,-.38,.049,.055],[0,-.35,-.47,.012,.018]
+  ],dark,grey,14);
+  const tracks=[
+    motion(head,[0,.3,.6,.9,1.2],[0,.039,-.027,.02,0],'X'),
+    motion(tail,[0,.3,.6,.9,1.2],[-.08,.10,.13,-.07,-.08],'Z')
+  ];
+  for(const side of [-1,1]){
+    const ear=piece(head,new THREE.ConeGeometry(.078,.235,9),dark,side*.086,.194,-.016,.74,1,.65);
+    ear.rotation.z=-side*.21;
+    ear.rotation.x=.13;
+    piece(head,ball,'#a48f73',side*.101,.188,.014,.029,.061,.013).rotation.z=-side*.23;
+    piece(head,ball,'#b29a5b',side*.098,.066,.127,.014,.015,.019);
+    piece(head,ball,'#262622',side*.108,.066,.133,.008,.009,.009);
+    for(const front of [true,false]){
+      const leg=new THREE.Group(), lower=new THREE.Group();
+      leg.name=`WolfLeg${side<0?'L':'R'}${front?'F':'H'}`;
+      lower.name=leg.name+'Hock';
+      leg.position.set(side*.14,.59,front?.33:-.39);
+      const joint=[0,-.25,front?.035:-.093];
+      limb(leg,[[0,.08,0],joint],front?.069:.096,.045,grey);
+      lower.position.set(...joint);
+      limb(lower,[[0,0,0],[0,-.27,.026]],.046,.031,ash);
+      piece(lower,ball,dark,0,-.299,.058,.053,.041,.083);
+      leg.add(lower);
+      group.add(leg);
+      const t=[0,.15,.30,.45,.60,.75,.90,1.05,1.20];
+      const phase=(side<0?Math.PI:0)+(front?0:Math.PI*.78);
+      const step=t.map(time=>Math.sin(time/1.2*TAU+phase));
+      tracks.push(motion(leg,t,step.map(value=>value*.49),'X'));
+      tracks.push(motion(lower,t,step.map(value=>Math.max(0,value)*.60),'X'));
+    }
+  }
+  return {group,animations:[new THREE.AnimationClip('Wolf trot',1.2,tracks)]};
+}
+
+for (const [name, makeModel] of [['moose', moose], ['horse', horse], ['juniper', trailHorse], ['wolf', wolf]]) {
   const { group, animations } = makeModel();
   const binary = await new GLTFExporter().parseAsync(group, { binary: true, animations });
   await writeFile(new URL(`../assets/models/${name}.glb`, import.meta.url), new Uint8Array(binary));

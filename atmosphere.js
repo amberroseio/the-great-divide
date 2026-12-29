@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { heightAt } from './world-data.js?v=7';
+import { heightAt } from './world-data.js?v=8';
 
 function wingTexture(main, rim, pale) {
   const canvas = document.createElement('canvas');

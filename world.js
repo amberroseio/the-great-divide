@@ -1,18 +1,20 @@
 import * as THREE from 'three';
-import { worldHour } from './daylight.js';
-import { buildCoast } from './coast.js?v=2';
+import { worldHour } from './daylight.js?v=2';
+import { buildNightLife } from './night-life.js';
+import { buildWolves } from './wolves.js';
+import { buildCoast } from './coast.js?v=3';
 import { displayInfo } from './graphics.js';
 import { buildCamp } from './camp-scene.js?v=4';
 import { campHeight } from './camp-ground.js';
-import { survival } from './survival.js?v=3';
+import { survival } from './survival.js?v=4';
 import { buildCaves, caveCutUniforms, caveCutGLSL, caveCutouts } from './caves.js?v=5';
-import { buildLakeLife } from './lake-life.js?v=9';
+import { buildLakeLife } from './lake-life.js?v=10';
 import { butterflies, seeds } from './atmosphere.js';
 import { balsamroot, lupine, paintbrush } from './flowers.js?v=3';
 import { GLTFLoader } from './vendor/GLTFLoader.js';
 import { Reflector } from './vendor/Reflector.js';
 import { mergeVertices } from './vendor/BufferGeometryUtils.js';
-import { bounds, start, landmarks, heightAt, noise, trailDistance, coastTrailDistance, coastShore, lakeLevel, isCoast, caveGround } from './world-data.js?v=7';
+import { bounds, start, landmarks, heightAt, noise, trailDistance, coastTrailDistance, gapDistance, gapCenter, coastShore, lakeLevel, isCoast, caveGround } from './world-data.js?v=8';
 
 const { left, right, north, south } = bounds;
 const waterLevel = lakeLevel;
@@ -150,6 +152,11 @@ function terrain(from, to, segments, west=left, east=right, columns=430) {
     if (z < -161 && z > -752 && x > 34 && x < 303 && y > 1) {
       const path = coastTrailDistance(x,z) + detail*.6;
       if (path < 2.6) color.lerp(dirt,(1-path/2.6)*.86);
+    }
+    const throughGap=gapDistance(x,z)+detail*1.1;
+    if (throughGap<5 && y>0 && z < -146) {
+      const track=1-THREE.MathUtils.smoothstep(throughGap,1.3,4.7);
+      color.lerp(dirt,track*.78);
     }
     color.multiplyScalar(.78 + .33 * detail).toArray(colors, 3 * i);
   }
@@ -488,7 +495,8 @@ function forest(scene, spruce, larch) {
     const x = mix(left + 12, right - 12, random()), z = mix(north + 16, south - 5, random());
     const y = heightAt(x, z);
     const clearing = x > -39 && x < -14 && z > 132 && z < 167;
-    if (y > .8 && y < 100 && trailDistance(x, z) > 6 && Math.hypot(x + 110, (z - 6) * .8) > 35 &&
+    const gap=z < -145 && x < -35 ? gapDistance(x,z) : Infinity;
+    if (gap > 6 && y > .8 && y < 100 && trailDistance(x, z) > 6 && Math.hypot(x + 110, (z - 6) * .8) > 35 &&
         noise(x * .03, z * .03) + random() * .35 > .68 &&
         Math.hypot(x - start.x, z - start.z) > 12) {
       const height = mix(3.5, 10.5, random()) * (y > 60 ? .7 : 1);
@@ -496,7 +504,7 @@ function forest(scene, spruce, larch) {
       if (!clearing) addTree(x, z, height, gold);
       else { random(); random(); random(); }
     }
-    if (i < 1900 && y > -.2 && y < 124 && trailDistance(x, z) > 3) {
+    if (gap > 4 && i < 1900 && y > -.2 && y < 124 && trailDistance(x, z) > 3) {
       const size = .18 + random() ** 3 * 3.5;
       const visibleSize = clearing || Math.hypot(x - start.x, z - start.z) < 8 ? Math.min(.46, size) : size;
       const batch = visibleSize < .48 ? pebbles : visibleSize < 1.65 ? rocks : boulders;
@@ -509,6 +517,14 @@ function forest(scene, spruce, larch) {
   }
   for (const [x, z, h] of [[43,-46,8],[52,-56,11],[58,-53,8],[48,-51,9],[56,-40,6],[64,-57,7],[64,-42,5],[-22,132,7],[14,125,7],[22,130,8],[-40,109,7],[23,118,6]]) {
     addTree(x, z, h, z < 0);
+  }
+  for (let i=0; i<156; i++) {
+    const z=-193-i*2.75;
+    const side=i%2 ? -1 : 1;
+    const x=gapCenter(z)+side*(8+noise(i*.27,20)*22);
+    const y=heightAt(x,z);
+    if (y>95 || noise(i*.7,33)<.31) continue;
+    addTree(x,z,2.8+noise(i,2)*5.5,i%8===0);
   }
   const sway = { value: 0 };
   const cards = treeCards();
@@ -745,10 +761,11 @@ function markers(scene) {
 
 async function fauna(scene, camera) {
   const loader = new GLTFLoader();
-  const [moose, horse, trailHorse] = await Promise.all([
+  const [moose, horse, trailHorse, wolves] = await Promise.all([
     loader.loadAsync(new URL('./assets/models/moose.glb?v=5', import.meta.url).href),
     loader.loadAsync(new URL('./assets/models/horse.glb?v=4', import.meta.url).href),
-    loader.loadAsync(new URL('./assets/models/juniper.glb?v=2', import.meta.url).href)
+    loader.loadAsync(new URL('./assets/models/juniper.glb?v=2', import.meta.url).href),
+    loader.loadAsync(new URL('./assets/models/wolf.glb', import.meta.url).href)
   ]);
   const wildlife = moose.scene;
   const companion = wildlife.clone();
@@ -783,7 +800,7 @@ async function fauna(scene, camera) {
   scene.add(wildlife);
   camera.layers.enable(1);
   camera.add(mount);
-  return { wildlife, mount, gait, ears, hair, companion, companionGait, companionWalk, juniper, fitted, idle, bullWalk, bullHead, cowHead, juniperTail, juniperMane };
+  return { wildlife, mount, gait, ears, hair, companion, companionGait, companionWalk, juniper, fitted, idle, bullWalk, bullHead, cowHead, juniperTail, juniperMane, roamWolves:buildWolves(scene,wolves) };
 }
 
 export async function createWorld(host, graphics) {
@@ -844,6 +861,7 @@ export async function createWorld(host, graphics) {
   scene.add(lake);
   const swimLife = buildLakeLife(scene);
   const coastline = buildCoast(scene);
+  const nightLife=buildNightLife(scene);
   const caveWater = buildCaves(scene, lake);
   const canopyWind = forest(scene, spruce, larch);
   const vegetation = brush(scene);
@@ -852,7 +870,7 @@ export async function createWorld(host, graphics) {
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   markers(scene);
   const visibleCamp = buildCamp(scene);
-  const { wildlife, mount, gait: walkCycle, ears, hair, companion, companionGait, companionWalk, juniper, fitted, idle, bullWalk, bullHead, cowHead, juniperTail, juniperMane } = await fauna(scene, camera);
+  const { wildlife, mount, gait: walkCycle, ears, hair, companion, companionGait, companionWalk, juniper, fitted, idle, bullWalk, bullHead, cowHead, juniperTail, juniperMane, roamWolves } = await fauna(scene, camera);
   const airFog = new THREE.Color(), waterFog = colorOf('#448ea2'), waterHorizon = colorOf('#307d9a');
   const seaFog = colorOf('#3087aa'), seaDeep = colorOf('#245483');
   const deepFog = colorOf('#285c7f'), deepHorizon = colorOf('#1b4466'), waterBackground = new THREE.Color();
@@ -984,6 +1002,7 @@ export async function createWorld(host, graphics) {
       bullHead.rotation.set(Math.sin(time*1.12)*.067,Math.sin(time*.49)*.18,0);
     }
     const daylight=lightWorld(time);
+    roamWolves(player,time,dt,dome.material.uniforms.darkness.value);
     dome.position.copy(camera.position);
     const cycle = time % 82;
     const haze = THREE.MathUtils.smoothstep(cycle, 20, 37) * (1 - THREE.MathUtils.smoothstep(cycle, 49, 68));
@@ -999,7 +1018,8 @@ export async function createWorld(host, graphics) {
     dome.visible = !underwater;
     lake.visible = !underwater && player.z > -540;
     swimLife(time, underwater, waterBackground, quality.id, player, daylight);
-    coastline(time, underwater, player.z, dome.material.uniforms.horizon.value, daylight, sunlight);
+    coastline(time, underwater, player, dome.material.uniforms.horizon.value, daylight, sunlight, moving);
+    nightLife(time,dome.material.uniforms.darkness.value,underwater,player,reducedMotion.matches);
     waterLight.value = underwater ? (quality.id === 'low' ? 1.0 : 1.32) * mix(.05,1,daylight) : 0;
     caveWater(player, time);
     groundTime.value = time;

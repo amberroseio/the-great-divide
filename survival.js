@@ -1,4 +1,4 @@
-import { heightAt, noise } from './world-data.js?v=7';
+import { heightAt, noise } from './world-data.js?v=8';
 
 export const supplies = {
   hammer: { name: 'Survey hammer', mark: '⚒', note: 'The surveyor’s hammer opens up the workbench.' },
@@ -121,7 +121,7 @@ export const recipeById = Object.fromEntries(recipes.map(recipe => [recipe.id, r
 const saveKey = 'great-divide-survival-v1';
 export const survival = {
   inventory: {}, built: {}, plans: {}, salvaged: false, sheltered: false, occupied: false, horseTrust: 0, mooseTrust: 0, tacked: false,
-  bullTrust: 0, rode: false, milked: false, broughtMoose: false, energy: 100, garden:{ stage:0, readyAt:0 }
+  bullTrust: 0, missedSleep: false, rode: false, milked: false, broughtMoose: false, energy: 100, garden:{ stage:0, readyAt:0 }
 };
 export function loadSurvival() {
   try {
@@ -136,7 +136,7 @@ export function loadSurvival() {
       if (Number.isInteger(progress) && progress >= 0 && progress <= steps.length) survival.plans[id] = progress;
       if (progress === steps.length || saved?.built?.[id] === true) survival.built[id] = true;
     }
-    for (const key of ['tacked','rode','milked','broughtMoose','occupied','salvaged','sheltered']) survival[key] = saved?.[key] === true;
+    for (const key of ['tacked','rode','milked','broughtMoose','occupied','salvaged','sheltered','missedSleep']) survival[key] = saved?.[key] === true;
     for (const key of ['horseTrust', 'mooseTrust', 'bullTrust']) {
       if ([0,1,2].includes(saved?.[key])) survival[key] = saved[key];
     }

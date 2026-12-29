@@ -19,9 +19,43 @@ export const coastTrail = [
   [60,-185],[115,-217],[161,-257],[203,-300],[246,-352],[270,-407],
   [277,-471],[250,-538],[226,-605],[205,-667],[179,-717],[155,-755]
 ];
+export const gapName = 'Fernstone Gap';
+export const gapTrail = [
+  [-35,-130,7],[-72,-154,24],[-91,-185,31],[-108,-225,38],
+  [-132,-275,53],[-117,-327,69],[-104,-365,74],[-97,-412,72],
+  [-119,-454,63],[-134,-501,48],[-120,-548,38],[-100,-598,35],
+  [-83,-650,29],[-103,-709,14],[-115,-746,2]
+];
+export const fernHollow = { x:-111, z:-347 };
+export const seaGlow = [{x:-107,z:-761},{x:152,z:-752}];
+
+function gapProfile(z) {
+  for (let i=1;i<gapTrail.length;i++) {
+    const [ax,az,ay]=gapTrail[i-1], [bx,bz,by]=gapTrail[i];
+    if (z>az || z<bz) continue;
+    const ratio=(az-z)/(az-bz);
+    const ease=ratio*ratio*(3-2*ratio);
+    return { x:ax+(bx-ax)*ease, y:ay+(by-ay)*ease };
+  }
+  return null;
+}
+
+export function gapDistance(x,z) {
+  if (x > -22 || x < -220 || z > -130 || z < -746) return Infinity;
+  const profile=gapProfile(z);
+  return profile ? Math.abs(profile.x-x) : Infinity;
+}
+
+export function gapCenter(z) {
+  return gapProfile(z)?.x;
+}
+
 export const grotto = { id:'grotto', name:'Moonreed Grotto', x:9, z:-76, floor:-11.6, width:3.75, height:5.45, length:22 };
 export const destinations = [
   { id:'grotto', name:grotto.name, x:grotto.x, z:grotto.z+2, y:-8.65 },
+  { id:'gap', name:gapName, x:-72, z:-154 },
+  { id:'fern', name:'Fern Hollow', ...fernHollow },
+  { id:'west-cove', name:'West Tideglass Cove', x:-115, z:-746 },
   { id:'pass', name:'Saltwind Pass', x:270, z:-407 },
   { id:'bay', name:'Tideglass Bay', x:171, z:-730 },
   { id:'reef', name:'Coral Garden', x:145, z:-781, y:-6.5 }
@@ -123,7 +157,18 @@ export function heightAt(x, z) {
   );
   const outerRidge = clamp((Math.abs(x)-365)/85,0,1) * (18+36*noise(x*.009,z*.014))
     + clamp((z-211)/90,0,1) * (15+42*noise(x*.013,z*.012));
-  const land = valley + rolls + peninsula + ridge * .88 + rockFaces + outerRidge;
+  let land = valley + rolls + peninsula + ridge * .88 + rockFaces + outerRidge;
+  if (z < -154 && z > -650 && x < -24 && x > -235) {
+    const gap=gapProfile(z);
+    const distance=Math.abs(x-gap.x);
+    const walls=54+22*noise(z*.017,x*.016);
+    const inside=clamp((distance-7)/walls,0,1);
+    const blend=1-inside*inside*(3-2*inside);
+    const start=clamp((-z-154)/57,0,1);
+    const end=clamp((z+650)/77,0,1);
+    const base=gap.y + (noise(x*.044,z*.045)-.5)*2.4 + Math.min(7,distance)*.075;
+    land -= Math.max(0,land-base)*blend*start*start*(3-2*start)*end*end*(3-2*end);
+  }
   if (z > -616) return land;
   const t = clamp((-z - 616)/102,0,1);
   return land + (coastalHeight(x,z)-land) * t*t*(3-2*t);

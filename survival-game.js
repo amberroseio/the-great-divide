@@ -2,9 +2,10 @@ import {
   add, camp, canAfford, chapters, count, depleteResource, finishBuildStep, loadSurvival, makeRecipe,
   nextBuildStep, recipeBlock, recipes, recipeById, renewResources, resourceKinds, resources, saveSurvival,
   storyGoal, supplies, survival
-} from './survival.js?v=3';
+} from './survival.js?v=4';
 import { dwellings, onFloor } from './camp-ground.js';
-import { heightAt, shoreSpots } from './world-data.js?v=7';
+import { isNight } from './daylight.js?v=2';
+import { heightAt, shoreSpots } from './world-data.js?v=8';
 
 const $ = id => document.getElementById(id);
 const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z);
@@ -25,7 +26,7 @@ function shortfall(costs) {
     .map(([id,amount])=>`${amount-count(id)} ${supplies[id].name.toLowerCase()}`).join(', ');
 }
 
-export function setupSurvival({ player, keys, notify, showPanel, closePanel, refreshPanel, onMounted, reduced }) {
+export function setupSurvival({ player, keys, notify, showPanel, closePanel, refreshPanel, onMounted, reduced, sleepUntilMorning }) {
   loadSurvival();
   const animals = {
     horse:{ ...camp.horse, yaw:-.72 },
@@ -43,6 +44,9 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
   const lastCatch=new Map();
   let clock=0;
   let nextRenewal=0;
+  let night=false;
+  let awakeAtNight=0;
+  const maxEnergy=()=>survival.missedSleep?75:100;
   let workshopResult='';
   const touchInput=matchMedia('(pointer: coarse)');
 
@@ -150,13 +154,15 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
           : `Next: ${next.name}.`);
     }, site.id==='cabin' ? 8 : 6);
   }
+  const canSleep = site => site.id!=='fire' && isNight(clock);
+
   function rest(site) {
     if (player.mounted) {
       notify('Rest','Dismount to rest','Press E to get down from Juniper.');
       return;
     }
     const firstShelter = site.id==='refuge' && !survival.sheltered;
-    if (!firstShelter && site.id!=='cabin' && clock-lastRest<45) {
+    if (!firstShelter && !canSleep(site) && site.id!=='cabin' && clock-lastRest<45) {
       notify('Rest','You just rested','Give yourself a little time or eat something from your pack.');
       return;
     }
@@ -170,7 +176,18 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
       survival.occupied=true;
     }
     lastRest=clock;
-    survival.energy=Math.min(100,survival.energy+(site.id==='refuge'?65:100));
+    if (canSleep(site)) {
+      sleepUntilMorning();
+      night=false;
+      awakeAtNight=0;
+      survival.missedSleep=false;
+      survival.energy=100;
+      saveSurvival();
+      notify('Morning',site.name,'You slept until dawn and recovered your energy.');
+      if (site.id==='cabin') notify('Story complete','Home for winter','You turned a weathered survey camp into a home.');
+      return;
+    }
+    survival.energy=Math.min(maxEnergy(),survival.energy+(site.id==='refuge'?65:100));
     saveSurvival();
     notify(site.id==='cabin'?'Story complete':firstShelter?'Chapter complete':'Rested',site.name,
       site.id==='cabin'?'You turned a weathered survey camp into a home for winter.':'Your energy has recovered.');
@@ -308,14 +325,14 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
           notify('Chapter complete','Survey hammer found','You also recovered an iron wedge. The workbench is yours to use.');
         });
         if(count('hammer')) offer(camp.bench,'Use workbench',()=>showPanel('bench'));
-        offer(camp.cave,'Rest at the rock refuge',()=>rest(camp.cave));
+        offer(camp.cave,canSleep(camp.cave) ? 'Sleep until dawn at the refuge' : 'Rest at the rock refuge',()=>rest(camp.cave));
         sites.forEach(site=>{
           const recipe=recipeById[site.id];
           const step=nextBuildStep(recipe);
           if(step) offer(site,step.name,()=>workOn(site));
           else if(survival.built[site.id]) {
             if(site.id==='oven') offer(site,'Use clay oven',()=>showPanel('oven'));
-            else offer(site,`Rest at ${site.name.toLowerCase()}`,()=>rest(site));
+            else offer(site,canSleep(site) ? 'Sleep until dawn' : `Rest at ${site.name.toLowerCase()}`,()=>rest(site));
           }
         });
         resources.forEach(node=>{
@@ -395,6 +412,16 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
 
   function update(dt,time,moving) {
     clock=time;
+    const dark=isNight(time);
+    if (dark) awakeAtNight+=dt;
+    if (!dark && night && awakeAtNight>60) {
+      survival.missedSleep=true;
+      survival.energy=Math.min(survival.energy,maxEnergy());
+      saveSurvival();
+      notify('Fatigue','You missed a night’s sleep','Your energy is capped at 75% until you sleep in shelter.');
+    }
+    if (!dark) awakeAtNight=0;
+    night=dark;
     if (time>=nextRenewal) {
       nextRenewal=time+1;
       renewResources();
@@ -405,8 +432,8 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
       updateTask();
     }
     const hard=moving && (player.galloping || player.climbing || keys.has('ShiftLeft') || keys.has('ShiftRight'));
-    const use=task ? 0 : player.swimming ? -.34 : hard ? -.95 : 0;
-    survival.energy=Math.min(100,Math.max(0,survival.energy+use*dt));
+    const use=task ? 0 : (player.swimming ? -.34 : hard ? -.95 : 0)-(night?.075:0);
+    survival.energy=Math.min(maxEnergy(),Math.max(0,survival.energy+use*dt));
     if(player.mounted) Object.assign(animals.horse,{x:player.x,z:player.z,yaw:player.yaw+Math.PI});
     if(!player.mounted) player.leading=false;
     const moose=animals.moose;
@@ -465,6 +492,7 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
 
   function hud() {
     $('energy-bar').value=Math.round(survival.energy);
+    $('energy-bar').title=survival.missedSleep ? 'Fatigued. Sleep in shelter tonight to restore your maximum energy.' : '';
     $('energy-value').textContent=`${Math.round(survival.energy)}%`;
     const title=goal.title, action=goal.action;
     const distanceToGoal=goal.target ? Math.round(distance(player,goal.target)) : null;
@@ -509,19 +537,19 @@ export function setupSurvival({ player, keys, notify, showPanel, closePanel, ref
       if(item.food) {
         const eat=element('button',`Use · +${item.food}`,'landmark');
         eat.addEventListener('click',()=>{
-          if(!count(id) || survival.energy>=100) return;
+          if(!count(id) || survival.energy>=maxEnergy()) return;
           add(id,-1);
-          survival.energy=Math.min(100,survival.energy+item.food);
+          survival.energy=Math.min(maxEnergy(),survival.energy+item.food);
           saveSurvival();
           refreshPanel();
         });
-        eat.disabled=survival.energy>=100;
+        eat.disabled=survival.energy>=maxEnergy();
         data.append(eat);
       }
       list.append(card);
     }
     if(!list.childElementCount) list.append(element('p','Your pack is empty. Check the survey pack near the trail.','panel-note'));
-    body.append(element('p',`Energy ${Math.round(survival.energy)}%. Rest at camp or use food to recover.`,'panel-note'),list);
+    body.append(element('p',`Energy ${Math.round(survival.energy)}%. ${survival.missedSleep ? 'Sleep in shelter tonight to restore your maximum energy.' : 'Rest at camp or use food to recover.'}`,'panel-note'),list);
   }
 
   function addStory(body) {

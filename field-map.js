@@ -1,4 +1,4 @@
-import { heightAt, noise, trail, landmarks, mapBounds, caves, coastTrail, destinations, shoreSpots } from './world-data.js?v=7';
+import { heightAt, noise, trail, landmarks, mapBounds, caves, coastTrail, gapCenter, destinations, shoreSpots } from './world-data.js?v=8';
 
 const backgrounds = new Map();
 const water = [.21, .34, .34];
@@ -69,6 +69,11 @@ function background(width, height, chart) {
   }
   trace(trail, '#d2b37ca6');
   trace(coastTrail, '#edc586cc');
+  const gapLine=Array.from({length:124},(_,index)=>{
+    const z=-130-index*(616/123);
+    return [gapCenter(z),z];
+  });
+  trace(gapLine, '#b4d7a1');
   backgrounds.set(key, canvas);
   return canvas;
 }
@@ -82,6 +87,7 @@ export function drawMap(canvas, player, found, active, detailed = false, objecti
   context.drawImage(background(width, height, chart), 0, 0);
   const radius = detailed ? 6 : 4.5;
   for (const landmark of landmarks) {
+    if (chart==='route' && landmark.id!=='basin') continue;
     const [x, y] = map.point(landmark.x, landmark.z);
     const marked = active === landmark.id;
     context.save();
@@ -102,7 +108,7 @@ export function drawMap(canvas, player, found, active, detailed = false, objecti
       context.fillText(landmark.name, x + 12, y + 4);
     }
   }
-  if (detailed) {
+  if (detailed && chart==='valley') {
     for (const cave of caves) {
       const [x, y] = map.point(cave.x, cave.z);
       context.fillStyle = '#26231f';
@@ -136,8 +142,12 @@ export function drawMap(canvas, player, found, active, detailed = false, objecti
     context.fill();context.stroke();
     context.font='650 12px system-ui';
     context.strokeStyle='#253327';context.lineWidth=3;
-    context.strokeText(place.name,x+10,y+4);
-    context.fillStyle='#ffe5ac';context.fillText(place.name,x+10,y+4);
+    const west=place.id==='west-cove' || place.id==='gap';
+    const labelX=west ? x-10 : x+10;
+    context.textAlign=west ? 'right' : 'left';
+    context.strokeText(place.name,labelX,y+4);
+    context.fillStyle='#ffe5ac';context.fillText(place.name,labelX,y+4);
+    context.textAlign='start';
   }
   if (detailed && chart!=='route') for(const spot of shoreSpots) {
     const [x,y]=map.point(spot.x,spot.z);
@@ -196,6 +206,13 @@ export function drawMap(canvas, player, found, active, detailed = false, objecti
     context.font = '700 15px monospace';
     context.fillStyle = '#ece0bf';
     context.fillText('N ↑', width - 53, 27);
+    if (chart==='route') {
+      context.font='700 11px system-ui';
+      context.fillStyle='#b4d7a1';
+      context.fillText('Fernstone Gap',18,height-37);
+      context.fillStyle='#edc586';
+      context.fillText('Saltwind Pass',18,height-19);
+    }
   }
 }
 
@@ -205,7 +222,8 @@ export function mapLandmark(canvas, event) {
   const y = (event.clientY - rect.top) * canvas.height / rect.height;
   const chart = canvas.dataset.chart;
   const map = transform(canvas.width, canvas.height, chart);
-  return [...landmarks,...destinations].filter(place => !(chart==='route' && place.id==='reef') && !(chart!=='valley' && place.id==='grotto')).find(landmark => {
+  const surveyPoints=chart==='route' ? landmarks.filter(place=>place.id==='basin') : landmarks;
+  return [...surveyPoints,...destinations].filter(place => !(chart==='route' && place.id==='reef') && !(chart!=='valley' && place.id==='grotto')).find(landmark => {
     const [px, py] = map.point(landmark.x, landmark.z);
     return Math.hypot(x - px, y - py) < 19;
   });

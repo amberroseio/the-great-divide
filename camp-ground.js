@@ -1,5 +1,5 @@
-import { heightAt } from './world-data.js?v=7';
-import { camp, survival } from './survival.js?v=3';
+import { heightAt } from './world-data.js?v=8';
+import { camp, survival } from './survival.js?v=4';
 
 export const dwellings = [
   { id:'shelter', w:1.55, d:1.06, door:.62, floorStep:1, wallStep:3 },
